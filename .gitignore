@@ -1,0 +1,8 @@
+# Abaikan file data mentah, hasil cleaning/export, dan backup agar tidak ter-commit ke Git
+*.xlsx
+*.csv
+clean/
+export/
+*.bak
+__pycache__/
+.ipynb_checkpoints/
