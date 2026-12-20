@@ -1,118 +1,147 @@
 # Project Akhir Data Science — Minimarket Sun Mart
 
-Proyek analisis dan pembersihan data operasional **Minimarket Sun Mart** (periode **1 Juni – 30 November 2026**) berbasis ekspor sistem POS **IPOS 5** untuk membantu pengambilan keputusan pengadaan (*restock*) dan pengawasan kualitas pencatatan stok toko (`UTM`).
+Proyek analisis dan pembersihan data operasional **Minimarket Sun Mart** (periode **1 Juni – 30 November 2026**) berbasis ekspor sistem POS **IPOS 5**, untuk membantu keputusan pengadaan (*restock*) dan pengawasan pencatatan stok toko (`UTM`).
 
 ---
 
 ## 1. Ringkasan Masalah UMKM & Pertanyaan Bisnis
 
 ### Ringkasan Masalah
-Minimarket Sun Mart mengelola ribuan SKU produk harian dari berbagai kategori (makanan, minuman, perawatan tubuh, kebutuhan rumah tangga, dll.). Dalam operasional sehari-hari, toko menghadapi dua tantangan utama:
-1. **Risiko Kehabisan Stok (*Stockout*):** Tanpa perkiraan permintaan berbasis riwayat penjualan terbaru, pengadaan barang sering bersifat reaktif sehingga produk cepat laku berisiko kosong di rak dan menyebabkan hilangnya potensi penjualan.
-2. **Keandalan Pencatatan Stok:** Data ekspor mentah IPOS 5 mengandung beragam ketidakrapian (duplikasi, variasi format tanggal, kesalahan tanda/kuantitas, kode tidak konsisten, serta catatan penyesuaian *opname* dan *item keluar*), yang dapat mengaburkan akurasi keputusan stok apabila tidak dibersihkan dan diaudit terlebih dahulu.
+Sun Mart mengelola ribuan SKU dari banyak kategori. Dua tantangan utamanya:
+1. **Risiko kehabisan stok (*stockout*):** tanpa perkiraan permintaan berbasis riwayat penjualan, pengadaan bersifat reaktif sehingga produk cepat laku berisiko kosong di rak.
+2. **Keandalan pencatatan stok:** data ekspor mentah IPOS 5 tidak rapi (duplikasi, format tanggal campur, kesalahan tanda/kuantitas, kode tidak konsisten, serta catatan penyesuaian *opname* dan *item keluar*). Data seperti ini harus dibersihkan dan diaudit sebelum dipakai untuk keputusan stok.
 
 ### 2 Pertanyaan Bisnis Utama
-1. **Pertanyaan Bisnis 1 — Prediksi Restock 7 Hari (1–7 Desember 2026):**  
-   Produk apa saja di Minimarket Sun Mart yang diperkirakan habis dalam 7 hari ke depan (1–7 Desember 2026), dengan membandingkan stok terakhir per 30 November 2026 terhadap perkiraan permintaan (rata-rata `qty_bersih` harian selama 56 hari terakhir: 5 Oktober – 30 November 2026, dikali 7), dan berapa jumlah serta persen produk yang masuk kategori **Kritis** (sisa stok ≤ 7 hari atau stok nol/minus), **Segera Restock** (8–14 hari), dan **Aman** (> 14 hari) dari seluruh produk yang terjual pada periode tersebut?
-2. **Pertanyaan Bisnis 2 — Audit Ketidaksesuaian Stok (Juni–November 2026):**  
-   Produk apa saja di Minimarket Sun Mart yang pencatatan stoknya paling sering tidak sesuai selama Juni–November 2026, berdasarkan persentase transaksi mutasi dengan saldo tidak cocok dan jumlah kejadian stok minus per produk, serta berapa jumlah dan persen produk yang persentase ketidakcocokannya melebihi 30% (dibandingkan rata-rata minimarket sekitar 17% pada data belum direkonsiliasi) sehingga perlu dicek fisik terlebih dahulu?
+1. **Pertanyaan Bisnis 1 — Prediksi Restock 7 Hari (1–7 Desember 2026):**
+   Produk apa saja di Minimarket Sun Mart yang diperkirakan habis dalam 7 hari ke depan (1–7 Desember 2026), dengan membandingkan stok terakhir per 30 November 2026 terhadap perkiraan permintaan (rata-rata penjualan harian dalam satuan dasar `QTY × KONVERSI` selama 56 hari terakhir, **6 Oktober – 30 November 2026**, dikali 7), dan berapa jumlah serta persen produk yang masuk kategori **Kritis** (stok nol/minus atau sisa ≤ 7 hari), **Segera Restock** (8–14 hari), dan **Aman** (> 14 hari) dari seluruh produk yang terjual pada periode tersebut?
+2. **Pertanyaan Bisnis 2 — Penyesuaian Stok (Juni–November 2026):**
+   Produk apa saja di Minimarket Sun Mart yang paling sering mengalami penyesuaian stok (`STOK OPNAME` dan `ITEM KELUAR` non-penjualan) selama Juni–November 2026, berapa total kejadian dan nilai rupiah `ITEM KELUAR`-nya, serta berapa jumlah dan persen produk dengan lebih dari 2 kejadian (ambang asumsi tim) yang perlu dicek fisik terlebih dahulu?
+
+> **Asumsi tim (bukan konfirmasi Sun Mart):** batas Kritis ≤ 7 hari, Segera Restock 8–14 hari, dan ambang penyesuaian > 2 kejadian. Bisa diganti setelah PIC memberi masukan.
 
 ---
 
 ## 2. Panduan Penggunaan Data untuk Tim
 
 > [!IMPORTANT]
-> **Gunakan HANYA 3 file Excel `_Clean` di folder `export_v2/`** sebagai sumber data utama seluruh analisis, visualisasi, dan laporan proyek:
-> 1. [`export_v2/Data_Produk_Clean.xlsx`](export_v2/Data_Produk_Clean.xlsx) — Master produk bersih (**10.000 produk unik**, 43 kolom, `DEPT = UTM`, sheet `Data_Produk`).
-> 2. [`export_v2/Mutasi_Stok_Clean.xlsx`](export_v2/Mutasi_Stok_Clean.xlsx) — Riwayat mutasi stok gabungan `UTM` & `GD2` (**159.568 baris**, 18 kolom, sheet `Mutasi_Stok`).
-> 3. [`export_v2/Transaksi_Penjualan_Clean.xlsx`](export_v2/Transaksi_Penjualan_Clean.xlsx) — Riwayat transaksi penjualan Juni–November 2026 (**127.985 baris**, 31 kolom, sheet `Transaksi_Penjualan`).
+> **Gunakan HANYA 3 file Excel `_Clean` di folder `export_v2/`** sebagai sumber data utama:
+> 1. `export_v2/Data_Produk_Clean.xlsx` — master produk bersih (**10.000 produk unik**, 43 kolom, sheet `Data_Produk`).
+> 2. `export_v2/Mutasi_Stok_Clean.xlsx` — mutasi stok `UTM` & `GD2` (**159.568 baris**, 18 kolom, sheet `Mutasi_Stok`).
+> 3. `export_v2/Transaksi_Penjualan_Clean.xlsx` — transaksi penjualan Juni–November 2026 (**127.985 baris**, 31 kolom, sheet `Transaksi_Penjualan`).
 
-**Aturan Penting Tim:**
-- **Jangan gunakan `produk_clean.csv`** maupun file CSV/XLSX lain di folder `export_v2/` (seperti `penjualan_2026-*.csv` atau `mutasi_stok.xlsx`) serta folder `clean/` atau `clean_v2/` sebagai sumber analisis utama agar seluruh anggota tim merujuk pada satu sumber kebenaran (*single source of truth*).
-- **Pertahankan tipe data teks (`str`)** saat membaca kolom `KODEITEM`, `BARCODE1`, dan `NOTRANSAKSI` agar angka nol di depan (*leading zero*) tidak hilang.
-- **Jangan mengurutkan ulang `Mutasi_Stok_Clean.xlsx` berdasarkan abjad `NOTRANSAKSI`** sebelum menghitung transisi saldo; gunakan urutan `(DEPT, KODEITEM, TANGGAL, urutan asli baris)` agar kronologi transaksi masuk dan keluar dalam hari yang sama tetap terjaga.
-- **Perhatikan kolom `KONVERSI`:** Pada `Transaksi_Penjualan_Clean.xlsx`, terdapat **2.148 baris** dengan `KONVERSI > 1` (penjualan satuan besar). Total `QTY × KONVERSI` (398.000 unit) cocok persis dengan `Mutasi_Stok_Clean.xlsx` (`PENJUALAN` keluar 397.032 + `RETUR JUAL` masuk 968 = 398.000 unit).
+**Aturan penting tim:**
+- Jangan memakai `produk_clean.csv`, `penjualan_2026-*.csv`, `mutasi_stok.xlsx`, folder `clean/`, atau `clean_v2/` sebagai sumber analisis utama. File itu hanya hasil antara pipeline cleaning.
+- Baca `KODEITEM`, `BARCODE1`, dan `NOTRANSAKSI` sebagai teks (`dtype=str`) agar nol di depan tidak hilang.
+- Jangan mengurutkan ulang `Mutasi_Stok_Clean.xlsx` berdasarkan abjad `NOTRANSAKSI`. Pakai urutan `(DEPT, KODEITEM, TANGGAL, urutan asli baris)`.
+- **Satuan dasar:** permintaan dan stok dihitung dalam `QTY × KONVERSI`. Ada 2.148 baris penjualan dengan `KONVERSI > 1`. Total `QTY × KONVERSI` = 398.000 unit, cocok persis dengan mutasi (`PENJUALAN` keluar 397.032 + `RETUR JUAL` masuk 968).
+
+### Data siap pakai untuk tim lain (`data_dashboard/`)
+Dibuat dari dashboard (panel *Ekspor data untuk tim FullStack*), berisi: `kpi.csv`, `tren_bulanan.csv`, `restock_status.csv`, `penyesuaian_stok.csv`, `kamus_kolom.csv` (arti tiap kolom), dan `rumus.txt` (rumus perhitungan). Semua angka adalah **snapshot per 30 November 2026** dalam satuan dasar.
 
 ---
 
 ## 3. Penjelasan Teknis Data Kotor vs Data Bersih
 
-Detail teknis lengkap terdokumentasi di [`cleaning_data_project_dicoding.py`](cleaning_data_project_dicoding.py), [`ronde2_patch.py`](ronde2_patch.py), dan laporan audit [`hasil_analisis/validasi_data.md`](hasil_analisis/validasi_data.md).
+Detail teknis ada di `cleaning_data_project_dicoding.py`, `ronde2_patch.py`, dan `hasil_analisis/validasi_data.md`.
 
-### Rangkuman Tahapan Data Cleaning
-1. **Penghapusan Baris Noise & Duplikat:** Membuang baris kosong total, header berulang (`KODEITEM`), baris subtotal harian (`Total ... / lihat sistem`), serta duplikat exact dan duplikat `kode_item` (pada gabungan master mentah, `Data_Produk.xlsx` diprioritaskan karena tingkat kecocokan harga pokok & harga jualnya tinggi terhadap transaksi ~83% dan mutasi ~88%).
-2. **Penanganan Missing Value & Placeholder:** Menyeragamkan placeholder (`-`, `?`, `N/A`, `NA`, `NULL`, `(lihat sistem)`) ke `NaN`, mengisi `qty_masuk`/`qty_keluar = 0` hanya bila arah transaksi jelas, menurunkan nilai rupiah/harga pokok bila komponen pendukung tersedia, melengkapi nama pelanggan member dari modus `kode_pelanggan`, serta melengkapi `jenis`/`merek` dari master produk. Kolom konstan/kosong yang tidak terpakai dievaluasi dan dikeluarkan.
-3. **Standarisasi Format Tanggal & Kode Produk:**
-   - Parsing tanggal kontekstual (`parse_tanggal_konteks`) terhadap 6 pola campuran (`YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD`, `DD/MM/YYYY` vs `MM/DD/YYYY`, `DD-MM-YY`, `D Mon YYYY` ID/EN, serial Excel 5 digit) menjadi `YYYY-MM-DD`, dibantu tanggal pada `no_transaksi`, `sumber_sheet`, dan baris tetangga.
-   - Ekstraksi 234 sel `no_transaksi` korup (berisi `repr` string pandas pada sheet Nov 2026) menggunakan regex, penyeragaman separator `/` → `-`, penyelarasan beda nol di depan (`is_kode_diselaraskan`), serta penandaan kode yatim (`is_kode_tidak_di_master`) dan kode uji (`is_kode_test`).
-4. **Standarisasi Teks & Pemetaan Jenis Mutasi:** Menyeragamkan satuan (`BUNGKUS`/`BKS.` → `BKS`, `BOTOL` → `BTL`, `PC` → `PCS`), departemen (`UTAMA`/`TOKO` → `UTM`), cara bayar, kartu, dan kasir; serta memetakan `TIPETRANSAKSI` ke kelompok `jenis_mutasi` (`SALDO_AWAL`, `PENJUALAN`, `PEMBELIAN`, `RETUR`, `MUTASI_ANTAR_LOKASI`, `PENYESUAIAN_OPNAME`, `BARANG_RUSAK`, dan `LAINNYA`).
-5. **Pemisahan Anomali Kuantitas & Validasi Saldo Transisi:** Bersifat konservatif pada skrip pipeline (`qty_asli` dan `saldo_qty` asli dipertahankan tanpa *clipping* ke 0). Kuantitas negatif dan outlier (≥ 500 atau > Q3 + 3×IQR) diverifikasi terhadap mutasi UTM dan rasio harga normal (`KEMUNGKINAN_TYPO`, `KEMUNGKINAN_GROSIR`, `VALID_COCOK_MUTASI`), lalu `ronde2_patch.py` menambahkan kolom `qty_bersih` (dikoreksi hanya bila terbukti subtotal) dan `flag_saldo_transisi_tidak_cocok`.
+### Tahapan Data Cleaning
+1. **Penghapusan baris noise & duplikat:** baris kosong total, header berulang (`KODEITEM`), subtotal harian (`Total ... / lihat sistem`), duplikat exact, dan duplikat `kode_item` (pada gabungan master mentah, `Data_Produk.xlsx` diprioritaskan karena kecocokan harga pokok dan harga jualnya terhadap transaksi ~83% dan mutasi ~88%).
+2. **Missing value & placeholder:** placeholder (`-`, `?`, `N/A`, `NULL`, `(lihat sistem)`) diseragamkan ke `NaN`; `qty_masuk`/`qty_keluar` diisi 0 hanya bila arah transaksi jelas; nilai rupiah/harga pokok diturunkan bila komponennya tersedia; kolom konstan/kosong dikeluarkan.
+3. **Standarisasi tanggal & kode produk:** parsing tanggal kontekstual terhadap 6 pola campuran (`YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD`, `DD/MM/YYYY` vs `MM/DD/YYYY`, `DD-MM-YY`, `D Mon YYYY`, serial Excel 5 digit), dibantu tanggal di `no_transaksi`, `sumber_sheet`, dan baris tetangga. Ekstraksi 234 `no_transaksi` korup pada sheet Nov 2026, penyelarasan beda nol di depan, serta penandaan kode yatim dan kode uji.
+4. **Standarisasi teks & jenis mutasi:** satuan, departemen (`UTAMA`/`TOKO` → `UTM`), cara bayar, kartu, dan kasir diseragamkan; `TIPETRANSAKSI` dipetakan ke `jenis_mutasi`.
+5. **Anomali kuantitas & saldo:** pipeline bersifat konservatif (`qty_asli` dan `saldo_qty` asli dipertahankan). Qty negatif dan outlier (≥ 500 atau > Q3 + 3×IQR) diverifikasi ke mutasi dan rasio harga; `ronde2_patch.py` menambah `qty_bersih` dan `flag_saldo_transisi_tidak_cocok`.
 
-### Ringkasan Perbandingan Sebelum vs Sesudah Cleaning
+### Perbandingan Sebelum vs Sesudah Cleaning
 
-| Tabel | Baris Mentah (Root) | Baris Bersih (`export_v2/*_Clean.xlsx`) | Selisih Baris | Duplikat Exact (Sebelum → Sesudah) | Total Sel Missing (Sebelum → Sesudah) |
-|---|---|---|---|---|---|
-| **Produk** (`Data_Produk.xlsx`) | 10.311 *(33.675 gabungan dgn `Data Produk.xlsx`)* | **10.000** | -311 *(-23.675)* | 159 → **0** *(key `KODEITEM`: 309 → 0)* | 81.934 (18,48%) → **74.910 (17,42%)** |
-| **Mutasi Stok** (`UTM` + `GD2`) | 160.224 *(147.356 + 12.868)* | **159.568** *(146.806 + 12.762)* | -656 | 1.275 → **0** | 212.267 (7,36%) → **181.708 (6,33%)** |
-| **Transaksi Penjualan** (6 sheet) | 129.545 | **127.985** | -1.560 | 1.500 → **0** | 1.838.589 (34,62%) → **442.978 (11,17%)** |
+| Tabel | Baris Mentah | Baris Bersih (`export_v2/*_Clean.xlsx`) | Duplikat Exact (Sebelum → Sesudah) | Sel Missing (Sebelum → Sesudah) |
+|---|---|---|---|---|
+| **Produk** | 10.311 *(33.675 gabungan 2 file)* | **10.000** | 159 → **0** | 81.934 (18,48%) → **74.910 (17,42%)** |
+| **Mutasi Stok** (`UTM` + `GD2`) | 160.224 | **159.568** *(146.806 + 12.762)* | 1.275 → **0** | 212.267 (7,36%) → **181.708 (6,33%)** |
+| **Transaksi Penjualan** (6 sheet) | 129.545 | **127.985** | 1.500 → **0** | 1.838.589 (34,62%) → **442.978 (11,17%)** |
 
-**Hasil Verifikasi Kualitas Kunci pada 3 File `_Clean.xlsx`:**
-- **0** baris kosong total, **0** header berulang, **0** subtotal harian, **0** `NOTRANSAKSI` korup, **0** tanggal `NaT`.
-- **0** duplikat exact di seluruh tabel dan **0** `KODEITEM` duplikat pada master produk.
-- **0** anomali kuantitas pada penjualan (rentang `QTY`: **1–19**, tanpa nilai negatif/nol/≥ 500) dan **100%** dari **9.623** `KODEITEM` terjual terdaftar di master produk.
-- **100% rekonsiliasi antar-tabel:** jumlah baris (`127.985 == 127.403 PENJUALAN + 582 RETUR JUAL`), total unit (`398.000 == 397.032 keluar + 968 retur masuk`), serta `Data_Produk_Clean.STOK` cocok persis dengan `SALDOQTY` terakhir UTM untuk **9.975 / 9.975 produk**.
-- **Cross-check manual 3 sampel produk acak** (`8992745999904`, `Mekar-Kupas`, `6901009003013`) pada [`hasil_analisis/validasi_data.md`](hasil_analisis/validasi_data.md) seluruhnya terverifikasi akurat tanpa selisih numerik.
+**Verifikasi kualitas pada 3 file `_Clean.xlsx`:**
+- 0 baris kosong total, 0 header berulang, 0 subtotal harian, 0 `NOTRANSAKSI` korup, 0 tanggal `NaT`, 0 duplikat exact, 0 `KODEITEM` ganda di master.
+- Penjualan tanpa nilai negatif/nol/≥ 500 (rentang `QTY` 1–19), dan 100% dari 9.623 `KODEITEM` terjual terdaftar di master.
+- Rekonsiliasi antar-tabel 100%: `127.985 baris = 127.403 PENJUALAN + 582 RETUR JUAL`; `398.000 unit = 397.032 keluar + 968 retur masuk`; `Data_Produk_Clean.STOK` = `SALDOQTY` terakhir UTM untuk **9.975 / 9.975 produk**.
+- Cross-check manual 3 sampel produk acak terverifikasi tanpa selisih (lihat `hasil_analisis/validasi_data.md`).
 
-*(Missing value yang tersisa pada 3 file `_Clean.xlsx` merupakan kolom opsional/tidak terpakai secara wajar, seperti `SATUAN2–4`, `BARCODE2–4`, `RAK`, `DEPTTUJUAN`, `KODESALES`, `JATUHTEMPO`, `NAMAKARTU`, dan `KETERANGAN`.)*
+*(Missing value tersisa berada di kolom opsional seperti `SATUAN2–4`, `BARCODE2–4`, `RAK`, `DEPTTUJUAN`, `KODESALES`, `JATUHTEMPO`, `NAMAKARTU`, `KETERANGAN`.)*
 
 ---
 
 ## 4. Temuan Utama & Rekomendasi Bisnis
 
-Seluruh angka di bawah dihitung langsung dari 3 file Excel `_Clean` di `export_v2/` dan tersedia secara interaktif di [`dashboard_sunmart.py`](dashboard_sunmart.py).
+Semua angka dihitung dari 3 file `_Clean` di `export_v2/` dan tersedia interaktif di `dashboard_sunmart.py`.
+Jalankan dengan: `python -m streamlit run dashboard_sunmart.py`.
 
-### 4.1 Temuan Pertanyaan Bisnis 1 — Prediksi Restock 7 Hari (1–7 Desember 2026)
+### 4.1 Pertanyaan Bisnis 1 — Prediksi Restock 7 Hari (1–7 Desember 2026)
 
-Berdasarkan **7.273 produk** yang terjual pada periode 5 Oktober – 30 November 2026 (pembagi `56` hari, prediksi `rata_harian × 7` dibandingkan stok terakhir UTM per 30 November 2026):
+Dari **7.232 produk** yang terjual pada 6 Oktober – 30 November 2026 (rata-rata harian = total `QTY × KONVERSI` ÷ 56; kebutuhan 7 hari = rata-rata × 7; dibandingkan dengan stok terakhir UTM per 30 November):
 
-| Kategori Status Stok | Jumlah Produk | Persentase | Keterangan |
+| Kategori | Jumlah Produk | Persentase | Keterangan |
 |---|---|---|---|
-| **Kritis — Stok Nol/Minus** | **26** | **0,4%** | Stok sudah kosong per 30 Nov 2026 |
-| **Kritis — Sisa Stok ≤ 7 Hari** | **79** | **1,1%** | Diperkirakan habis pada 1–7 Des 2026 |
-| **Total Kritis** | **105** | **1,4%** | Prioritas utama pengadaan minggu ini |
-| **Segera Restock (8–14 Hari)** | **65** | **0,9%** | Jadwalkan pemesanan berikutnya |
-| **Aman (> 14 Hari)** | **7.103** | **97,7%** | Stok mencukupi lebih dari 2 minggu |
-| **Total Produk Terjual** | **7.273** | **100,0%** | Seluruh produk memiliki data stok UTM |
+| **Kritis — stok nol/minus** | **26** | 0,4% | Stok sudah kosong per 30 Nov |
+| **Kritis — sisa ≤ 7 hari** | **100** | 1,4% | Diperkirakan habis 1–7 Des |
+| **Total Kritis** | **126** | **1,7%** | Prioritas pengadaan minggu ini |
+| **Segera Restock (8–14 hari)** | **77** | 1,1% | Jadwalkan pemesanan berikutnya |
+| **Aman (> 14 hari)** | **7.029** | 97,2% | Stok cukup lebih dari 2 minggu |
+| **Total** | **7.232** | 100% | Semua punya data stok UTM |
 
-*(Catatan sensitivitas: apabila penjualan dihitung dalam satuan dasar `QTY × KONVERSI`, jumlah produk Kritis meningkat dari 105 menjadi **128 produk** — 26 stok nol/minus dan 102 sisa ≤ 7 hari. Bila memakai rentang tepat 56 hari inklusif `6 Okt – 30 Nov 2026`, jumlah Kritis tetap **105 produk** dari 7.232 produk terjual.)*
+**Catatan perubahan angka:** hitungan awal (menjumlah `QTY` tanpa `KONVERSI`, jendela 5 Okt) menghasilkan 105 produk Kritis dari 7.273. Setelah satuan permintaan disamakan dengan satuan stok (`QTY × KONVERSI`) dan jendela dibetulkan menjadi tepat 56 hari (6 Okt – 30 Nov), hasil akhirnya **126 Kritis dari 7.232 produk**. Angka inilah yang dipakai di dashboard dan seluruh dokumen.
 
-**Top 5 Produk Kritis (Kekurangan Restock 7 Hari Terbesar):**
-1. **SoNice_Sosis Ayam 6(24x20g)** (`8993110071119`): stok **24** vs perkiraan **345,3** (kurang **321,3** unit, sisa **0,5 hari**).
-2. **Makarizo_Creambath Olive Extract 12x60ml** (`800142384613`): stok **309** vs perkiraan **540,8** (kurang **231,8** unit, sisa **4,0 hari**).
-3. **Indra_Jelly Love 12x4s** (`IndraLove`): stok **13** vs perkiraan **239,9** (kurang **226,9** unit, sisa **0,4 hari**).
-4. **Pigeon_Teens TwoWayCake Fair Yellow** (`8992771008878`): stok **10** vs perkiraan **181,5** (kurang **171,5** unit, sisa **0,4 hari**).
-5. **Totole_Moku Cing 20x400g** (`6922130108040`): stok **37** vs perkiraan **155,5** (kurang **118,5** unit, sisa **1,7 hari**).
+**Top 5 produk Kritis (kekurangan 7 hari terbesar, satuan dasar):**
 
-### 4.2 Temuan Pertanyaan Bisnis 2 — Audit Ketidaksesuaian Stok (Juni–November 2026)
+| # | Produk (kode) | Stok 30 Nov | Kebutuhan 7 hari | Kurang | Sisa hari |
+|---|---|---|---|---|---|
+| 1 | Makarizo_Creambath Olive Extract 12x60ml (`800142384613`) | 309 | 2.292,4 | 1.983,4 | 0,9 |
+| 2 | SoNice_Sosis Ayam 6(24x20g) (`8993110071119`) | 24 | 341,1 | 317,1 | 0,5 |
+| 3 | Indra_Jelly Love 12x4s (`IndraLove`) | 13 | 236,0 | 223,0 | 0,4 |
+| 4 | Pigeon_Teens TwoWayCake Fair Yellow (`8992771008878`) | 10 | 177,8 | 167,8 | 0,4 |
+| 5 | Rinso_Perfume Essence 54(3+1X80g) (`8999999617097`) | 18 | 181,1 | 163,1 | 0,7 |
 
-Berdasarkan **146.806 baris mutasi** dari **9.975 produk** di lokasi toko (`DEPT = UTM`) pada `export_v2/Mutasi_Stok_Clean.xlsx`:
+Total kekurangan 126 produk Kritis ≈ **4.417 unit** untuk 7 hari. Produk Kritis hanya 1,7% dari SKU aktif, tetapi menyumbang sekitar **39% volume penjualan** 56 hari terakhir (Makarizo saja ≈ 15%). Jadi restock yang tepat pada daftar pendek ini berdampak besar. Karena kebutuhan Makarizo jauh melampaui produk lain, sebaiknya pemilik memastikan apakah ada pembeli grosir langganan sebelum memesan dalam jumlah besar.
 
-| Metrik Audit (`DEPT = UTM`) | Hasil pada `Mutasi_Stok_Clean.xlsx` |
+### 4.2 Pertanyaan Bisnis 2 — Penyesuaian Stok (Juni–November 2026)
+
+Dari **146.806 baris mutasi UTM** pada **9.975 produk** (`Mutasi_Stok_Clean.xlsx`):
+
+| Metrik (`DEPT = UTM`) | Hasil |
 |---|---|
-| Rata-rata ketidakcocokan transisi saldo | **0,00%** (0 dari 146.806 baris) |
-| Produk dengan ketidakcocokan > 30% | **0 produk (0,00%)** |
-| Kejadian stok minus (`SALDOQTY < 0`) | **0 kejadian (0 produk)** |
-| Penyesuaian `STOK OPNAME` | **2.373 baris** |
-| Pengeluaran non-jual `ITEM KELUAR` | **726 baris** (total nilai **Rp 27.752.176**) |
+| Penyesuaian `STOK OPNAME` | **2.373 kejadian** |
+| Pengeluaran non-jual `ITEM KELUAR` | **726 kejadian**, total nilai **Rp 27.752.176** |
+| Total kejadian penyesuaian | **3.099** |
+| Produk pernah disesuaikan | **2.715 dari 9.975 (27,2%)**; 7.260 produk (72,8%) tidak pernah |
+| Sebaran kejadian per produk | 1 kali: 2.368 · 2 kali: 314 · 3 kali: 29 · 4 kali: 4 |
+| Produk dengan > 2 kejadian | **33 produk (0,33%)** — prioritas cek fisik |
+
+Produk dengan kejadian terbanyak (4 kejadian): Ovisure_Ovisure Gold 12x30g (3 opname, 1 item keluar, Rp 468.587), MR_Hand Gel Sanitizer Tea Oil 20x60ml, Wings_Sedaa Tasty Bakmi Ayam, dan NutriSari_Jeju Orange 4. Nilai `ITEM KELUAR` terbesar: Wyeth_S26 NutriSure Gold 6x900g (Rp 492.428), Ovisure Gold (Rp 468.587), dan Morinaga_Chil Mil 2 (Rp 399.761).
 
 > [!NOTE]
-> **Transparansi Rekonsiliasi Data:** Pada file `export_v2/Mutasi_Stok_Clean.xlsx`, saldo stok sudah terekonsiliasi penuh sehingga tidak ditemukan lagi selisih transisi saldo maupun stok minus (berbeda dengan angka referensi awal **~17,28%** selisih saldo, **922 produk > 30%**, dan **60 kejadian stok minus pada 42 produk** yang dihitung dari output konservatif `clean_v2/mutasi_clean.csv` yang mempertahankan `saldo_qty` asli file mentah sebelum rekonsiliasi).
+> **Tentang selisih saldo 0%.** Pada `Mutasi_Stok_Clean.xlsx`, saldo sudah terekonsiliasi: setiap transisi `saldo sebelumnya + masuk − keluar` cocok dengan `SALDOQTY`, dan tidak ada stok minus. Artinya data ini **tidak dapat dipakai untuk mengukur selisih IPOS vs stok fisik**, dan 0% bukan bukti bahwa stok toko akurat. Selisih yang sebenarnya hanya tampak dari catatan `STOK OPNAME` dan `ITEM KELUAR` di atas. Angka antara seperti ~17% dari `clean_v2/mutasi_clean.csv` berasal dari proses cleaning versi awal terhadap data mentah yang berantakan, tidak dipakai sebagai temuan bisnis, dan disimpan hanya sebagai dokumentasi proses.
 
-Pada sisi operasional nyata, catatan **`STOK OPNAME`** dan **`ITEM KELUAR`** tetap menunjukkan produk yang paling sering mengalami penyesuaian atau penyusutan/kerusakan fisik, antara lain `Ovisure_Ovisure Gold 12x30g` (3 kali opname, 1 kali item keluar senilai **Rp 468.587**), `Selsun_Yellow Double Impact 72x100ml` (item keluar senilai **Rp 150.944**), dan `HORI_Led 6.5w` (3 kali item keluar senilai **Rp 130.574**).
+### 4.3 Rekomendasi Bisnis untuk Sun Mart
+1. **Pesan 126 produk Kritis lebih dulu.** Mulai dari 26 produk stok nol, lalu produk dengan kekurangan terbesar (lihat Top 5). Kekurangan totalnya ≈ 4.417 unit untuk 7 hari. Konfirmasi dulu kebutuhan produk yang sangat besar (Makarizo) ke pemilik.
+2. **Jadwalkan pemesanan 77 produk Segera Restock** (sisa 8–14 hari) pada pemesanan berikutnya, dan isi `STOKMIN` di IPOS agar ada patokan batas pesan ulang.
+3. **Samakan satuan sebelum menghitung kebutuhan.** Produk yang dijual per dus/karton (`KONVERSI > 1`) akan tampak aman jika dihitung per kemasan. Gunakan satuan dasar yang sama untuk stok dan penjualan.
+4. **Cek fisik lebih dulu 33 produk dengan > 2 penyesuaian**, lalu gilir produk yang pernah disesuaikan (2.715 produk). Untuk 7.260 produk lain, opname rutin bisa lebih jarang.
+5. **Awasi barang keluar non-penjualan.** Total Rp 27,75 juta dalam 6 bulan. Catat barang rusak/kedaluwarsa terpisah dari `ITEM KELUAR` umum, dan beri alasan pada setiap pengeluaran.
+6. **Pakai dashboard tiap awal minggu** untuk melihat daftar Kritis dan Segera Restock yang diperbarui.
 
-### 4.3 Rekomendasi Bisnis Konkret untuk Minimarket Sun Mart
-1. **Prioritaskan Pengadaan Darurat 105 Produk Kritis:** Segera terbitkan *Purchase Order* (PO) untuk **26 produk bersaldo nol** dan **79 produk sisa ≤ 7 hari**, dimulai dari produk *fast-moving* berdefisit terbesar (`SoNice_Sosis Ayam`, `Makarizo_Creambath`, `Indra_Jelly Love`, `Pigeon_Teens`, dan `Totole_Moku Cing`).
-2. **Jadwalkan Restock Gelombang Kedua (65 Produk Segera Restock):** Siapkan pemesanan rutin untuk 65 produk dengan sisa stok 8–14 hari sekaligus evaluasi `STOKMIN` di IPOS 5 agar otomatis memicu peringatan sebelum stok turun di bawah kebutuhan 7 hari (ditambah *buffer* waktu kirim pemasok).
-3. **Standarisasi Input Satuan (`KONVERSI`):** Gunakan satuan dasar yang konsisten saat mengevaluasi stok dan permintaan produk grosir/karton (`KONVERSI > 1`) agar kebutuhan pengadaan tidak *under-estimate* (terutama pada 23 produk tambahan yang berpindah ke kategori Kritis saat memperhitungkan `KONVERSI`).
-4. **Fokuskan Stock Opname Berkala pada Produk Bernilai Tinggi & Sering Disesuaikan:** Meskipun saldo pada dataset bersih `export_v2/Mutasi_Stok_Clean.xlsx` sudah konsisten, lakukan audit fisik rutin (mis. *cycle count* mingguan) pada produk dengan frekuensi `STOK OPNAME` dan nilai `ITEM KELUAR` tertinggi (total Rp 27,75 juta dalam 6 bulan) untuk menekan kehilangan dan kerusakan barang.
-5. **Terapkan SOP Pencatatan Kasir & Transfer Gudang:** Pastikan setiap barang rusak/kedaluwarsa dicatat terpisah dari `ITEM KELUAR` umum, hindari input transaksi mundur tanggal tanpa rekonsiliasi saldo, dan gunakan dashboard interaktif Sun Mart secara berkala setiap awal minggu untuk memantau perubahan status stok.
+---
+
+## 5. Pemeriksaan Ketepatan & Keterbatasan
+
+**Pemeriksaan yang sudah dilakukan:**
+- Rekonsiliasi data bersih antar-tabel 100% (butir verifikasi di bagian 3).
+- Konsistensi file ekspor dashboard: jumlah Kritis + Segera + Aman = total produk; total unit tren bulanan = KPI (398.000); rumus `rata_harian` dan `kebutuhan_7h` cocok di semua baris; tidak ada kode ganda atau stok kosong.
+- Belum dikerjakan (tandai selesai setelah dilakukan): cek manual 3 produk, yaitu `rata_harian × 56` di `restock_status.csv` dibandingkan dengan total `QTY × KONVERSI` produk yang sama di Excel pada 6 Okt – 30 Nov.
+- Belum dikerjakan: perbandingan daftar Kritis hasil DS dengan hasil layanan AI memakai `bandingkan_ds_ai.py`.
+
+**Perbedaan dengan modul AI (disengaja):** hasil di atas memakai **rata-rata sederhana** sebagai pembanding yang mudah dipahami pemilik, sedangkan layanan AI memakai model XGBoost Tweedie, stok pengaman, dan 10.000 produk (termasuk yang pasif). Hasil keduanya tidak harus sama. Daftar keduanya dibandingkan dengan `bandingkan_ds_ai.py`.
+
+**Keterbatasan:**
+1. Data hanya 6 bulan, jadi belum mencakup musiman atau hari raya. Prediksi Desember bersifat ekstrapolasi.
+2. Rata-rata 56 hari tidak memperhitungkan pola akhir pekan (≈1,26× hari kerja) maupun periode gajian (+16,6%). Karena itu daftar Kritis dapat kurang dari kebutuhan sebenarnya pada minggu ramai.
+3. Stok UTM per 30 November adalah saldo sistem. Jika stok fisik berbeda, hasilnya ikut bergeser.
+4. Ambang 7/14 hari dan > 2 kejadian adalah asumsi tim.
+5. Data pelanggan dan harga beli pemasok tidak dipakai (privasi dan ketentuan program).
