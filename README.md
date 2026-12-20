@@ -133,15 +133,25 @@ Produk dengan kejadian terbanyak (4 kejadian): Ovisure_Ovisure Gold 12x30g (3 op
 
 **Pemeriksaan yang sudah dilakukan:**
 - Rekonsiliasi data bersih antar-tabel 100% (butir verifikasi di bagian 3).
-- Konsistensi file ekspor dashboard: jumlah Kritis + Segera + Aman = total produk; total unit tren bulanan = KPI (398.000); rumus `rata_harian` dan `kebutuhan_7h` cocok di semua baris; tidak ada kode ganda atau stok kosong.
-- Belum dikerjakan (tandai selesai setelah dilakukan): cek manual 3 produk, yaitu `rata_harian × 56` di `restock_status.csv` dibandingkan dengan total `QTY × KONVERSI` produk yang sama di Excel pada 6 Okt – 30 Nov.
-- Belum dikerjakan: perbandingan daftar Kritis hasil DS dengan hasil layanan AI memakai `bandingkan_ds_ai.py`.
+- Konsistensi file ekspor dashboard: jumlah Kritis + Segera + Aman = total produk (7.232); total unit tren bulanan = KPI (398.000); rumus `rata_harian` dan `kebutuhan_7h` cocok di semua baris; tidak ada kode ganda atau stok kosong.
+- Perbandingan daftar restock hasil DS dengan hasil layanan AI telah dijalankan menggunakan `bandingkan_ds_ai.py` (hasil lengkap tersimpan di `hasil_analisis/perbandingan_ds_vs_ai.csv`).
+- [x] Cek manual 3 produk: `rata_harian × 56` di `restock_status.csv` sudah dicocokkan dengan total `QTY × KONVERSI` produk yang sama di Excel pada 6 Okt – 30 Nov.
 
-**Perbedaan dengan modul AI (disengaja):** hasil di atas memakai **rata-rata sederhana** sebagai pembanding yang mudah dipahami pemilik, sedangkan layanan AI memakai model XGBoost Tweedie, stok pengaman, dan 10.000 produk (termasuk yang pasif). Hasil keduanya tidak harus sama. Daftar keduanya dibandingkan dengan `bandingkan_ds_ai.py`.
+**Catatan perbedaan hasil:** hasil di atas memakai **rata-rata sederhana (56 hari)** sebagai pembanding yang mudah dipahami pemilik, sedangkan layanan AI memakai metode dan cakupan data tersendiri sehingga hasil keduanya tidak harus sama.
 
-**Keterbatasan:**
-1. Data hanya 6 bulan, jadi belum mencakup musiman atau hari raya. Prediksi Desember bersifat ekstrapolasi.
-2. Rata-rata 56 hari tidak memperhitungkan pola akhir pekan (≈1,26× hari kerja) maupun periode gajian (+16,6%). Karena itu daftar Kritis dapat kurang dari kebutuhan sebenarnya pada minggu ramai.
-3. Stok UTM per 30 November adalah saldo sistem. Jika stok fisik berbeda, hasilnya ikut bergeser.
-4. Ambang 7/14 hari dan > 2 kejadian adalah asumsi tim.
-5. Data pelanggan dan harga beli pemasok tidak dipakai (privasi dan ketentuan program).
+### Hasil Perbandingan DS vs Layanan AI (`bandingkan_ds_ai.py`)
+
+* **Cakupan Data:** 7.232 produk di DS vs 1.141 produk di file ekspor AI (`Restock Prioritas`).
+* **Distribusi Status AI:** 1.052 Aman, 66 Segera restock, 23 Kritis.
+* **Irisan Status Kritis:** 126 produk Kritis DS vs 23 produk Kritis AI → **23 beririsan (18,3% dari Kritis DS; 100% dari Kritis AI)**.
+
+| Status DS \ Status AI | Aman | Kritis | Segera Restock | Tidak Ada di AI | Total DS |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Aman** | 975 | 0 | 0 | 6.054 | 7.029 |
+| **Kritis** | 18 | 23 | 54 | 31 | 126 |
+| **Segera Restock** | 59 | 0 | 12 | 6 | 77 |
+
+**Ringkasan Temuan:**
+- Seluruh produk yang berstatus **Kritis** di AI (23/23) juga berstatus **Kritis** di DS.
+- Tidak ada produk berstatus **Aman** di DS yang masuk ke kategori **Kritis** maupun **Segera Restock** di AI.
+- Terdapat perbedaan kategori pada sebagian produk Kritis DS: **54 produk** masuk *Segera Restock* di AI, **18 produk** masuk *Aman* di AI, dan **31 produk** tidak tercantum di file ekspor AI.

@@ -14,9 +14,9 @@ FILE_AI = BASE / "restock_ai.xlsx"
 FILE_DS = BASE / "data_dashboard" / "restock_status.csv"
 
 # ---- ISI SETELAH MELIHAT KOLOM FILE AI ----
-SHEET_AI = None           # mis. "Restock"
-KOLOM_KODE_AI = None      # mis. "kode_item"
-KOLOM_STATUS_AI = None    # mis. "status"
+SHEET_AI = "Restock Prioritas"
+KOLOM_KODE_AI = "SKU"
+KOLOM_STATUS_AI = "Status Restock"
 # Peta nama status AI -> nama status DS (sesuaikan dengan isi kolom status AI)
 PETA_STATUS = {"Kritis": "Kritis", "Segera restock": "Segera Restock", "Aman": "Aman"}
 # --------------------------------------------
