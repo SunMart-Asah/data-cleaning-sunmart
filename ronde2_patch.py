@@ -8,7 +8,6 @@ CLEAN, OUT_C, OUT_E = BASE / "clean", BASE / "clean_v2", BASE / "export_v2"
 OUT_C.mkdir(exist_ok=True); OUT_E.mkdir(exist_ok=True)
 
 def baca(nama):
-    # semua dibaca sebagai teks supaya nilai asli (nol depan, format angka) tidak berubah
     return pd.read_csv(CLEAN / nama, dtype=str, keep_default_na=False, encoding="utf-8-sig")
 
 def num(s):
@@ -23,7 +22,6 @@ pj = baca("penjualan_clean.csv")
 master = set(produk["kode_item"])
 print("Terbaca:", len(produk), len(mt), len(pj))
 
-# ---------- 1. Kode: selaraskan beda nol depan, flag kode test / tidak di master ----------
 def proses_kode(df):
     df["kode_item_asli"] = df["kode_item"]
     baru = df["kode_item"].copy()
@@ -49,7 +47,6 @@ print("Kode diselaraskan  -> penjualan:", (pj["is_kode_diselaraskan"] == "True")
 print("Kode test          -> penjualan:", (pj["is_kode_test"] == "True").sum(),
       "| mutasi:", (mt["is_kode_test"] == "True").sum())
 
-# ---------- 2. Penjualan: qty_bersih berdasarkan bukti subtotal ----------
 q, qu = num(pj["qty"]), num(pj["qty_usulan"])
 h = num(pj["harga_jual"])
 pot = num(pj["potongan_persen"]).fillna(0)
@@ -75,7 +72,6 @@ pj["flag_negatif_bukti_lemah"] = (neg & ~((sub > 0) & cocok(sub, q.abs()))).asty
 print(pj["status_qty_v2"].value_counts().to_string())
 print("Negatif diperbaiki dgn bukti lemah:", (pj["flag_negatif_bukti_lemah"] == "True").sum())
 
-# ---------- 3. Mutasi: BARANG_RUSAK dan saldo per transisi ----------
 mt["_urut"] = np.arange(len(mt))
 mt["jenis_mutasi"] = mt["jenis_mutasi"].where(
     ~mt["tipe_transaksi"].str.upper().str.contains("RUSAK"), "BARANG_RUSAK")
@@ -103,13 +99,11 @@ tulis(mapping, OUT_C / "jenis_mutasi_mapping.csv")
 
 mt = mt.drop(columns=["_urut", "_tgl", "_bad"])
 
-# ---------- 4. Tulis hasil ----------
 tulis(produk, OUT_C / "produk_clean.csv")
 tulis(mt, OUT_C / "mutasi_clean.csv")
 tulis(pj, OUT_C / "penjualan_clean.csv")
 tulis(pj[pj["status_validasi_qty"] != "NORMAL"], OUT_C / "anomali_qty_review_v2.csv")
 
-# ---------- 5. Export ----------
 tulis(produk, OUT_E / "produk_clean.csv")
 
 pj["_urut"] = np.arange(len(pj))
@@ -140,7 +134,6 @@ with pd.ExcelWriter(OUT_E / "mutasi_stok.xlsx", engine="xlsxwriter") as w:
         w.sheets[nama].autofilter(0, 0, len(d), len(d.columns) - 1)
 print("mutasi_stok.xlsx  Gudang:", len(gudang), "Minimarket:", len(mini))
 
-# ---------- 6. Pemeriksaan ringan + data dictionary ----------
 for nama, d in (("produk", produk), ("mutasi", mt), ("penjualan", pj)):
     ada_nan = d.isin(["nan", "NaT", "None", "inf"]).any().any()
     print(f"[{'GAGAL' if ada_nan else 'OK'}] teks nan/NaT/None/inf di {nama}")

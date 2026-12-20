@@ -1,35 +1,16 @@
-# -*- coding: utf-8 -*-
-"""Dashboard Inventaris (One-Page Overview) — Minimarket Sun Mart.
-
-Membaca HANYA 3 file Excel _Clean di folder export_v2/:
-  1. export_v2/Data_Produk_Clean.xlsx
-  2. export_v2/Mutasi_Stok_Clean.xlsx
-  3. export_v2/Transaksi_Penjualan_Clean.xlsx
-
-Jalankan dengan:
-  python -m streamlit run dashboard_sunmart.py
-"""
-
 from pathlib import Path
 import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-# ------------------------------------------------------------------------------
-# KONSTANTA ANALISIS (SATU SUMBER KEBENARAN)
-# ------------------------------------------------------------------------------
 TGL_MULAI_56H = "2026-10-06"
 TGL_AKHIR_56H = "2026-11-30"
 JUMLAH_HARI_JENDELA = 56
 LABEL_JENDELA_56H = "6 Okt – 30 Nov 2026"
 
-# Asumsi tim: ambang frekuensi penyesuaian (STOK OPNAME + ITEM KELUAR)
 AMBANG_PENYESUAIAN = 2
 
-# ------------------------------------------------------------------------------
-# KONFIGURASI HALAMAN & GAYA
-# ------------------------------------------------------------------------------
 st.set_page_config(
     page_title="Dashboard Inventaris — Minimarket Sun Mart",
     page_icon="🛒",
@@ -125,21 +106,16 @@ def render_kpi(label: str, value: str, sub: str, accent: str = "blue"):
     )
 
 
-# ------------------------------------------------------------------------------
-# PEMUATAN & PERHITUNGAN DATA
-# ------------------------------------------------------------------------------
 @st.cache_data(show_spinner="Memuat data inventaris Sun Mart...")
 def load_and_compute():
     prod = pd.read_excel(FILE_PRODUK, sheet_name="Data_Produk", dtype=str)
     mut = pd.read_excel(FILE_MUTASI, sheet_name="Mutasi_Stok", dtype=str)
     trx = pd.read_excel(FILE_PENJUALAN, sheet_name="Transaksi_Penjualan", dtype=str)
 
-    # --- Produk ---
     prod["KODEITEM"] = prod["KODEITEM"].astype(str).str.strip()
     prod["NAMAITEM"] = prod["NAMAITEM"].astype(str).str.strip()
     prod["STOKMIN_NUM"] = pd.to_numeric(prod["STOKMIN"], errors="coerce").fillna(0)
 
-    # --- Mutasi Stok (UTM) ---
     mut["_urut"] = np.arange(len(mut))
     mut["KODEITEM"] = mut["KODEITEM"].astype(str).str.strip()
     mut["DEPT"] = mut["DEPT"].astype(str).str.strip().str.upper()
@@ -154,7 +130,6 @@ def load_and_compute():
         .reset_index(drop=True)
     )
 
-    # --- Penjualan (satuan dasar = QTY x KONVERSI) ---
     trx["KODEITEM"] = trx["KODEITEM"].astype(str).str.strip()
     trx["NAMAITEM"] = trx["NAMAITEM"].astype(str).str.strip()
     trx["TANGGAL_DT"] = pd.to_datetime(trx["TANGGAL"], errors="coerce")
@@ -163,7 +138,6 @@ def load_and_compute():
     trx["UNIT_DASAR"] = trx["QTY_NUM"] * trx["KONVERSI_NUM"]
     trx["SUBTOTAL_NUM"] = pd.to_numeric(trx["SUBTOTAL"], errors="coerce").fillna(0)
 
-    # 1. Tren bulanan
     trx["BULAN_KEY"] = trx["TANGGAL_DT"].dt.strftime("%Y-%m")
     tren = (
         trx.groupby("BULAN_KEY", as_index=False)
@@ -178,8 +152,6 @@ def load_and_compute():
     tren["Bulan"] = tren["BULAN_KEY"].map(NAMA_BULAN).fillna(tren["BULAN_KEY"])
     tren["Omzet_Miliar"] = tren["omzet"] / 1e9
 
-    # 2. Status stok & prediksi restock 7 hari (jendela 56 hari)
-    # PERBAIKAN: batas akhir eksklusif (hari berikutnya 00:00) agar jam di 30 Nov tetap ikut.
     d_mulai = pd.Timestamp(TGL_MULAI_56H)
     d_akhir_eksklusif = pd.Timestamp(TGL_AKHIR_56H) + pd.Timedelta(days=1)
     df_56 = trx[(trx["TANGGAL_DT"] >= d_mulai) & (trx["TANGGAL_DT"] < d_akhir_eksklusif)]
@@ -224,7 +196,6 @@ def load_and_compute():
     )
     restock = restock.sort_values(["hari_stok", "kekurangan_7h"], ascending=[True, False]).reset_index(drop=True)
 
-    # 3. Frekuensi penyesuaian stok (STOK OPNAME + ITEM KELUAR di UTM)
     is_op = utm["TIPETRANSAKSI"] == "STOK OPNAME"
     is_ik = utm["TIPETRANSAKSI"] == "ITEM KELUAR"
     is_adj = is_op | is_ik
@@ -273,9 +244,6 @@ def load_and_compute():
     return tren, restock, audit, kpi
 
 
-# ------------------------------------------------------------------------------
-# VALIDASI FILE & MUAT DATA
-# ------------------------------------------------------------------------------
 missing_files = [p.name for p in (FILE_PRODUK, FILE_MUTASI, FILE_PENJUALAN) if not p.exists()]
 if missing_files:
     st.error(f"File tidak ditemukan di `export_v2/`: {', '.join(missing_files)}")
@@ -283,9 +251,6 @@ if missing_files:
 
 df_tren, df_restock, df_audit, kpi = load_and_compute()
 
-# ------------------------------------------------------------------------------
-# HEADER
-# ------------------------------------------------------------------------------
 st.markdown(
     """
     <div class="dash-header">
@@ -296,9 +261,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ------------------------------------------------------------------------------
-# BARIS 1: 4 KPI
-# ------------------------------------------------------------------------------
 k1, k2, k3, k4 = st.columns(4)
 with k1:
     render_kpi(
@@ -335,9 +297,6 @@ with k4:
 
 st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
 
-# ------------------------------------------------------------------------------
-# BARIS 2: TREN BULANAN & DONUT STATUS STOK
-# ------------------------------------------------------------------------------
 b2_left, b2_right = st.columns([1.45, 1])
 
 with b2_left:
@@ -464,9 +423,6 @@ with b2_right:
 
 st.markdown("<div style='height: 10px;'></div>", unsafe_allow_html=True)
 
-# ------------------------------------------------------------------------------
-# BARIS 3: TOP 10 BARANG KRITIS & TOP 10 PENYESUAIAN STOK
-# ------------------------------------------------------------------------------
 b3_left, b3_right = st.columns(2)
 
 with b3_left:
@@ -587,9 +543,6 @@ with b3_right:
         )
         st.altair_chart(chart_a10, width="stretch")
 
-# ------------------------------------------------------------------------------
-# BARIS 4: TABEL DETAIL (DEFAULT TERTUTUP)
-# ------------------------------------------------------------------------------
 st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
 
 with st.expander("Lihat Detail Tabel Data", expanded=False):
@@ -659,9 +612,6 @@ with st.expander("Lihat Detail Tabel Data", expanded=False):
             mime="text/csv",
         )
 
-# ------------------------------------------------------------------------------
-# BARIS 5: EKSPOR DATA UNTUK TIM FULLSTACK
-# ------------------------------------------------------------------------------
 KAMUS_KOLOM = [
     ("kpi.csv", "periode_mulai_jendela / periode_akhir_jendela", "Jendela 56 hari yang dipakai (YYYY-MM-DD)"),
     ("kpi.csv", "total_produk_terjual", "Jumlah produk unik yang terjual di jendela 56 hari"),

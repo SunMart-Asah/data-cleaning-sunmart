@@ -1,11 +1,3 @@
-"""Bandingkan daftar restock hasil Data Science (rata-rata 56 hari) dengan ekspor restock layanan AI.
-
-Cara pakai:
-1. Minta Clarence/Jeremy mengunduh Excel dari GET /restock/export (atau perintah /export di Telegram).
-   Simpan di folder ini, mis. restock_ai.xlsx.
-2. Jalankan sekali dulu. Skrip mencetak nama sheet dan kolom file AI.
-3. Isi tiga pengaturan di bawah (SHEET_AI, KOLOM_KODE_AI, KOLOM_STATUS_AI) dan peta status, lalu jalankan lagi.
-"""
 from pathlib import Path
 import pandas as pd
 
@@ -13,13 +5,10 @@ BASE = Path(__file__).resolve().parent
 FILE_AI = BASE / "restock_ai.xlsx"
 FILE_DS = BASE / "data_dashboard" / "restock_status.csv"
 
-# ---- ISI SETELAH MELIHAT KOLOM FILE AI ----
 SHEET_AI = "Restock Prioritas"
 KOLOM_KODE_AI = "SKU"
 KOLOM_STATUS_AI = "Status Restock"
-# Peta nama status AI -> nama status DS (sesuaikan dengan isi kolom status AI)
 PETA_STATUS = {"Kritis": "Kritis", "Segera restock": "Segera Restock", "Aman": "Aman"}
-# --------------------------------------------
 
 ds = pd.read_csv(FILE_DS, encoding="utf-8-sig", dtype={"KODEITEM": str})[["KODEITEM", "nama_item", "status"]]
 ds = ds.rename(columns={"KODEITEM": "kode", "status": "status_ds"})

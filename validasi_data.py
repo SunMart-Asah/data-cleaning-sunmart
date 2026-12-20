@@ -1,17 +1,3 @@
-# -*- coding: utf-8 -*-
-"""Validasi & Audit Data Project Akhir Minimarket Sun Mart.
-
-Membandingkan metrik data mentah (4 file Excel di root folder) dengan
-3 file Excel bersih utama di folder export_v2/:
-  1. export_v2/Data_Produk_Clean.xlsx
-  2. export_v2/Mutasi_Stok_Clean.xlsx
-  3. export_v2/Transaksi_Penjualan_Clean.xlsx
-
-Juga melakukan cross-check / sanity check rumus Pertanyaan Bisnis 1 & 2
-dengan 3 sampel produk acak dan menyimpan laporan lengkap ke
-hasil_analisis/validasi_data.md.
-"""
-
 from datetime import datetime
 from pathlib import Path
 import numpy as np
@@ -36,7 +22,6 @@ def fmt_num(val, dec: int = 2) -> str:
 
 
 def hitung_missing(df: pd.DataFrame) -> tuple[int, float, int]:
-    """Kembalikan (total_sel_missing, persen_missing, jumlah_kolom_bermissing)."""
     n_miss = int(df.isna().sum().sum())
     total_cells = max(df.shape[0] * df.shape[1], 1)
     n_cols = int((df.isna().sum() > 0).sum())
@@ -44,7 +29,6 @@ def hitung_missing(df: pd.DataFrame) -> tuple[int, float, int]:
 
 
 def hitung_placeholder_atau_kosong(df: pd.DataFrame) -> int:
-    """Hitung sel kosong (NaN) atau string kosong/strip."""
     total = 0
     for c in df.columns:
         s = df[c]
@@ -88,13 +72,11 @@ def baca_clean_v2_excel() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
 
 def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
-    """Ringkas anomali awal pada data mentah."""
     p2 = raw["p2"]
     utm = raw["utm"]
     gd2 = raw["gd2"]
     trx = raw["trx"]
 
-    # Duplikat exact & key
     p2_exact_dup = int(p2.duplicated().sum())
     p2_kode_dup = int(p2.duplicated(subset=["KODEITEM"]).sum())
     p_gab_kode_dup = int(raw["p_gab"].duplicated(subset=["KODEITEM"]).sum())
@@ -102,7 +84,6 @@ def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
     gd2_exact_dup = int(gd2.duplicated().sum())
     trx_exact_dup = int(trx.duplicated().sum())
 
-    # Baris kosong / header / subtotal di raw
     p_kosong = int(raw["p_gab"].isna().all(axis=1).sum())
     p_hdr = int(raw["p_gab"]["KODEITEM"].astype("string").str.strip().str.upper().eq("KODEITEM").sum())
     utm_kosong = int(utm.isna().all(axis=1).sum())
@@ -112,7 +93,6 @@ def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
         trx[col_nt].astype("string").str.strip().str.upper().str.startswith("TOTAL", na=False).sum()
     )
 
-    # Qty raw penjualan
     col_qty = "QTY" if "QTY" in trx.columns else None
     if col_qty:
         q_raw = pd.to_numeric(trx[col_qty].astype("string").str.replace(",", ".", regex=False), errors="coerce")
@@ -123,13 +103,11 @@ def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
     else:
         q_neg = q_zero = q_500 = q_nonnum = 0
 
-    # Saldo raw mutasi
     s_utm = pd.to_numeric(
         utm["SALDOQTY"].astype("string").str.replace(r"[^\d.\-]", "", regex=True), errors="coerce"
     )
     utm_minus = int((s_utm < 0).sum())
 
-    # Transisi raw mutasi UTM (urutan asli)
     m_utm = utm.copy()
     m_utm["_urut"] = np.arange(len(m_utm))
     m_utm["_m"] = pd.to_numeric(m_utm["QTYMASUK"].astype("string").str.replace(",", ".", regex=False), errors="coerce").fillna(0)
@@ -142,10 +120,8 @@ def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
     raw_bad_cnt = int(bad_raw.sum())
     raw_bad_pct = float(bad_raw.mean() * 100.0) if len(bad_raw) else 0.0
 
-    # Kolom korup NOTRANSAKSI Nov 2026
     korup_nt = int(trx[col_nt].astype("string").str.contains(r"dtype:\s*object|Name:", case=False, na=False).sum())
 
-    # Kolom tanggal raw
     raw_tgl_utm_na = int(pd.to_datetime(utm["TANGGAL"], format="mixed", errors="coerce").isna().sum())
     raw_tgl_trx_na = int(pd.to_datetime(trx["TANGGAL"], format="mixed", errors="coerce").isna().sum())
 
@@ -176,14 +152,11 @@ def analisis_raw_anomali(raw: dict[str, pd.DataFrame]) -> dict:
 
 
 def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFrame):
-    """Hitung metrik Pertanyaan Bisnis 1 & 2 dari 3 file Excel _Clean di export_v2/."""
-    # Siapkan Produk
     p = prod.copy()
     p["KODEITEM"] = p["KODEITEM"].astype(str).str.strip()
     p["_stok_prod"] = pd.to_numeric(p["STOK"], errors="coerce")
     p["_stokmin"] = pd.to_numeric(p["STOKMIN"], errors="coerce")
 
-    # Siapkan Mutasi
     m = mut.copy()
     m["_urut"] = np.arange(len(m))
     m["KODEITEM"] = m["KODEITEM"].astype(str).str.strip()
@@ -204,7 +177,6 @@ def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFram
 
     utm = m_sort[m_sort["DEPT"] == "UTM"].copy()
 
-    # Siapkan Penjualan
     t = trx.copy()
     t["KODEITEM"] = t["KODEITEM"].astype(str).str.strip()
     t["_tgl"] = pd.to_datetime(t["TANGGAL"], errors="coerce")
@@ -212,9 +184,6 @@ def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFram
     t["_konversi"] = pd.to_numeric(t["KONVERSI"], errors="coerce").fillna(1)
     t["_subtotal"] = pd.to_numeric(t["SUBTOTAL"], errors="coerce").fillna(0)
 
-    # --- Q1: Prediksi Restock 7 Hari (rata-rata harian 56 hari: 5 Okt - 30 Nov 2026) ---
-    # Catatan: 5 Okt s/d 30 Nov 2026 = 57 hari kalender inklusif, namun dibagi 56 sesuai definisi pertanyaan bisnis.
-    # Kita juga catat pembanding 6 Okt - 30 Nov (tepat 56 hari inklusif).
     t_57 = t[t["_tgl"].between("2026-10-05", "2026-11-30")].copy()
     t_56 = t[t["_tgl"].between("2026-10-06", "2026-11-30")].copy()
 
@@ -260,7 +229,6 @@ def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFram
     q1_df = buat_q1(t_57)
     q1_56_df = buat_q1(t_56)
 
-    # --- Q2: Audit Ketidaksesuaian Stok (UTM, Juni - November 2026) ---
     q2_df = utm.groupby("KODEITEM").agg(
         nama_item=("NAMAITEM", "first"),
         jumlah_mutasi=("KODEITEM", "size"),
@@ -276,7 +244,6 @@ def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFram
         0.0,
     )
 
-    # Global sanity checks
     trx_qty_x_konv = int((t["_qty"] * t["_konversi"]).sum())
     mut_pj_keluar = int(utm[utm["TIPETRANSAKSI"] == "PENJUALAN"]["_keluar"].sum())
     mut_rj_masuk = int(utm[utm["TIPETRANSAKSI"] == "RETUR JUAL"]["_masuk"].sum())
@@ -285,7 +252,6 @@ def jalankan_audit_q1_q2(prod: pd.DataFrame, mut: pd.DataFrame, trx: pd.DataFram
     stok_match_cnt = int((cmp_stok["stok_terakhir"] == cmp_stok["_stok_prod"]).sum())
     stok_match_tot = len(cmp_stok)
 
-    # Uji sensitivitas urutan sort (tanggal+urut vs tanggal+notransaksi)
     m_sort_nt = m.sort_values(
         ["DEPT", "KODEITEM", "_tgl", "TIPETRANSAKSI", "NOTRANSAKSI", "_urut"], kind="mergesort"
     )
@@ -324,7 +290,6 @@ def main():
     anom_raw = analisis_raw_anomali(raw)
     q1_df, q1_56_df, q2_df, cek_global, utm, t_57 = jalankan_audit_q1_q2(prod, mut, trx)
 
-    # Ringkasan missing & duplikat
     rp_miss, rp_pct, rp_cols = hitung_missing(raw["p_gab"])
     rp2_miss, rp2_pct, rp2_cols = hitung_missing(raw["p2"])
     rm_miss, rm_pct, rm_cols = hitung_missing(raw["mut"])
@@ -339,16 +304,13 @@ def main():
     cm_dup = int(mut.duplicated().sum())
     ct_dup = int(trx.duplicated().sum())
 
-    # Ambil 3 sampel produk acak (seed=42) yang aktif di Q1 dan memiliki mutasi di Q2
     kandidat = q1_df.merge(q2_df[["KODEITEM", "jumlah_mutasi", "jumlah_tidak_cocok", "persen_tidak_cocok", "jumlah_stok_minus", "jumlah_opname", "jumlah_item_keluar"]], on="KODEITEM", how="inner")
-    # Pastikan 1 sampel Kritis (jika tersedia) agar breakdown makin representatif + 2 acak lainnya
     kritis_pool = kandidat[kandidat["kategori"].str.startswith("KRITIS")]
     non_kritis_pool = kandidat[~kandidat["kategori"].str.startswith("KRITIS")]
     s1 = kritis_pool.sample(n=1, random_state=42) if len(kritis_pool) >= 1 else kandidat.sample(n=1, random_state=42)
     s23 = non_kritis_pool.sample(n=2, random_state=42)
     sampel_3 = pd.concat([s1, s23], ignore_index=True)
 
-    # Hitung agregasi Q1 (5 Okt - 30 Nov 2026)
     tot_q1 = len(q1_df)
     k_nol = int((q1_df["kategori"] == "KRITIS (Stok Nol/Minus)").sum())
     k_7h = int((q1_df["kategori"] == "KRITIS (<= 7 Hari)").sum())
@@ -362,14 +324,12 @@ def main():
     seg_56 = int((q1_56_df["kategori"] == "SEGERA RESTOCK (8-14 Hari)").sum())
     aman_56 = int((q1_56_df["kategori"] == "AMAN (> 14 Hari)").sum())
 
-    # Agregasi Q2
     tot_q2_prod = len(q2_df)
     q2_gt30 = int((q2_df["persen_tidak_cocok"] > 30).sum())
     q2_gt30_pct = (q2_gt30 / tot_q2_prod * 100.0) if tot_q2_prod else 0.0
     q2_mean_prod_pct = float(q2_df["persen_tidak_cocok"].mean()) if tot_q2_prod else 0.0
     q2_prod_minus = int((q2_df["jumlah_stok_minus"] > 0).sum())
 
-    # Susun laporan Markdown
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     lines = [
         "# Laporan Validasi & Audit Data — Minimarket Sun Mart",

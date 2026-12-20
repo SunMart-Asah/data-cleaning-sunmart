@@ -15,7 +15,6 @@ def tulis(df, nama):
 
 pj, mt = baca("penjualan_clean.csv"), baca("mutasi_clean.csv")
 
-# --- Siapkan penjualan: tanpa kode uji, pakai qty_bersih ---
 pj = pj[pj["is_kode_test"] != "True"].copy()
 pj["tanggal"] = pd.to_datetime(pj["tanggal"])
 pj["qty"] = num(pj["qty_bersih"])
@@ -24,7 +23,6 @@ pj = pj[pj["qty"].notna()]
 akhir = pj["tanggal"].max()
 print("Penjualan dipakai:", len(pj), "| rentang:", pj["tanggal"].min().date(), "s/d", akhir.date())
 
-# --- Q1: permintaan harian per produk ---
 def rata(hari):
     d = pj[pj["tanggal"] > akhir - pd.Timedelta(days=hari)]
     return d.groupby("kode_item")["qty"].sum() / hari
@@ -38,12 +36,10 @@ tulis(q1, "q1_permintaan_harian.csv")
 print("\nTop 10 permintaan harian (30 hari terakhir):")
 print(q1.head(10)[["kode_item", "nama_item", "rata_harian_30h"]].to_string(index=False))
 
-# --- Siapkan mutasi UTM ---
 mt["_urut"] = np.arange(len(mt))
 mt["tanggal"] = pd.to_datetime(mt["tanggal"])
 utm = mt[mt["lokasi"] == "UTM"].sort_values(["tanggal", "_urut"])
 
-# --- Q3: produk sering berselisih atau minus (di toko) ---
 utm["selisih"] = utm["flag_saldo_transisi_tidak_cocok"] == "True"
 utm["minus"] = utm["is_stok_minus"] == "True"
 q3 = utm.groupby("kode_item").agg(nama_item=("nama_item", "first"),
@@ -56,7 +52,6 @@ tulis(q3, "q3_produk_sering_selisih_minus.csv")
 print("\nTop 10 produk sering selisih:")
 print(q3.head(10)[["kode_item", "nama_item", "jumlah_selisih", "jumlah_minus"]].to_string(index=False))
 
-# --- Q2: risiko habis dalam 7 hari (stok terakhir di toko / permintaan harian) ---
 last = utm.groupby("kode_item").tail(1)[["kode_item", "saldo_qty", "tanggal"]].copy()
 last["stok_terakhir"] = num(last["saldo_qty"])
 last = last.rename(columns={"tanggal": "tanggal_stok_terakhir"}).drop(columns="saldo_qty")
@@ -73,7 +68,6 @@ tulis(q2, "q2_risiko_habis_7_hari.csv")
 print("\nJumlah produk per prioritas:")
 print(q2["prioritas"].value_counts().to_string())
 
-# --- Q4: tren bulanan ---
 bln = pj.groupby(pj["tanggal"].dt.to_period("M").astype(str)).agg(
     total_qty=("qty", "sum"), jumlah_transaksi=("no_transaksi", "nunique"),
     omzet=("subtotal", "sum")).reset_index().rename(columns={"tanggal": "bulan"})
@@ -81,7 +75,6 @@ tulis(bln, "q4_tren_bulanan.csv")
 print("\nTren bulanan:")
 print(bln.to_string(index=False))
 
-# --- Cek ketepatan: penjualan vs mutasi keluar (UTM) per bulan ---
 mj = utm[utm["jenis_mutasi"] == "PENJUALAN"].copy()
 mj["keluar"] = num(mj["qty_keluar"]).fillna(0)
 mut_bln = mj.groupby(mj["tanggal"].dt.to_period("M").astype(str))["keluar"].sum()
@@ -91,13 +84,11 @@ tulis(cek.reset_index(), "cek_ketepatan.csv")
 print("\nCek silang penjualan vs mutasi (selisih % kecil = bagus):")
 print(cek.to_string())
 
-# --- Cek otomatis ---
 print("\nCek otomatis:")
 print("[%s] qty_bersih tidak ada yang negatif" % ("OK" if (pj["qty"] >= 0).all() else "GAGAL"))
 print("[%s] tidak ada duplikat kode di q1" % ("OK" if q1["kode_item"].is_unique else "GAGAL"))
 print("[%s] jumlah bulan = 6" % ("OK" if len(bln) == 6 else "CEK"))
 
-# --- Grafik (opsional) ---
 try:
     import matplotlib
     matplotlib.use("Agg")

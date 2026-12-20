@@ -1,18 +1,9 @@
-# -*- coding: utf-8 -*-
-"""Skrip Data Cleaning IPOS 5 Toko Retail (Sun Mart).
-
-Menjalankan investigasi ringkas (Tahap 0), standardisasi struktur (Tahap 2),
-cleaning isi data (Tahap 3), validasi anomali qty, validasi silang antar tabel,
-serta export hasil bersih ke folder clean/ dan export/.
-"""
-
 import re
 import time
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Pengaturan tampilan pandas agar seluruh kolom terlihat saat dicetak
 pd.set_option("display.max_columns", None)
 pd.set_option("display.max_colwidth", None)
 pd.set_option("display.width", 1000)
@@ -20,15 +11,11 @@ pd.set_option("display.width", 1000)
 t_awal_skrip = time.perf_counter()
 
 def cetak_progres(tahap: str, t_mulai: float) -> float:
-    """Cetak progres singkat beserta durasi tahap dan kembalikan timestamp baru."""
     sekarang = time.perf_counter()
     print(f"[PROGRES] {tahap} (selesai dalam {sekarang - t_mulai:.2f} dtk)")
     return sekarang
 
 
-# ==============================================================================
-# KONFIGURASI PATH LOKAL (File mentah dibaca dari folder skrip & tidak diubah)
-# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR
 OUTPUT_DIR = BASE_DIR / "clean"
@@ -49,7 +36,6 @@ BULAN_MAP = {
     "sep": 9, "okt": 10, "oct": 10, "nov": 11, "des": 12, "dec": 12,
 }
 
-# Pemetaan satuan baku agar konsisten antar tabel
 MAP_SATUAN = {
     "BKS.": "BKS", "BUNGKUS": "BKS",
     "BOTOL": "BTL",
@@ -61,7 +47,6 @@ MAP_SATUAN = {
     "ROLL": "RLL",
 }
 
-# Pemetaan normalisasi tipe transaksi dan pengelompokan jenis_mutasi
 MAP_TIPE_TRANSAKSI = {
     "SALDO AWAL": "SALDO AWAL", "SA": "SALDO AWAL", "SALDOAWAL": "SALDO AWAL",
     "PENJUALAN": "PENJUALAN", "JUAL": "PENJUALAN", "PJ": "PENJUALAN",
@@ -89,7 +74,6 @@ MAP_JENIS_MUTASI = {
     "RUSAK": "LAINNYA",
 }
 
-# Kamus baku nama kolom per tabel -> snake_case
 KAMUS_KOLOM_PRODUK = {
     "KODEITEM": "kode_item", "NAMAITEM": "nama_item", "JENIS": "jenis", "MEREK": "merek",
     "SATUAN1": "satuan1", "SATUAN2": "satuan2", "SATUAN3": "satuan3", "SATUAN4": "satuan4",
@@ -135,11 +119,7 @@ KAMUS_KOLOM_PENJUALAN = {
 KOLOM_KODE_TEKS = ("kode_item", "kode_item_asli", "barcode1", "no_transaksi", "kode_pelanggan", "referensi")
 
 
-# ==============================================================================
-# FUNGSI BANTU UMUM (VECTORIZED)
-# ==============================================================================
 def bersihkan_teks(s: pd.Series, upper: bool = False) -> pd.Series:
-    """Rapikan spasi/newline dan ganti nilai placeholder menjadi NaN."""
     res = s.astype("string").str.replace(r"[\r\n]+", " ", regex=True).str.strip()
     res = res.str.replace(r"\s+", " ", regex=True)
     res = res.mask(res.isin(PLACEHOLDERS))
@@ -149,16 +129,13 @@ def bersihkan_teks(s: pd.Series, upper: bool = False) -> pd.Series:
 
 
 def normalisasi_kode(s: pd.Series) -> pd.Series:
-    """Bersihkan kode item/barcode tanpa menghilangkan nol di depan."""
     res = s.astype("string").str.replace(r"[\r\n]+", "", regex=True).str.strip()
     res = res.mask(res.isin(PLACEHOLDERS))
     return res
 
 
 def normalisasi_no_transaksi(s: pd.Series) -> pd.Series:
-    """Bersihkan no_transaksi, ekstrak nomor jika sel korup (repr pandas), dan samakan '/' -> '-'."""
     res = s.astype("string").str.strip()
-    # Tangani 234 sel korup pada sheet Nov 2026 yang berisi repr string pandas
     korup = res.str.contains(r"dtype:\s*object|Name:", case=False, na=False)
     ekstrak = res.str.extract(r"((?:KSR|PJ|RJ|TR|SA|SA2|BL|OP|IK)[-/]\d{8}[-/]\d+)", flags=re.I)[0]
     res = res.where(~korup, ekstrak)
@@ -168,14 +145,12 @@ def normalisasi_no_transaksi(s: pd.Series) -> pd.Series:
 
 
 def ekstrak_brand_dari_nama(s_nama: pd.Series) -> pd.Series:
-    """Ambil awalan merek sebelum karakter '_' pada nama_item tanpa menimpa merek asli."""
     ada_underscore = s_nama.str.contains("_", regex=False, na=False)
     brand = s_nama.where(ada_underscore).str.split("_", n=1).str[0].str.strip()
     return brand.mask(brand.eq("") | brand.isna())
 
 
 def klasifikasi_pola_tanggal(s: pd.Series) -> pd.Series:
-    """Klasifikasikan pola string tanggal sebelum parsing."""
     st = s.astype("string").str.strip()
     pola = pd.Series("LAINNYA", index=s.index, dtype="object")
     pola = pola.mask(s.isna() | st.isin(PLACEHOLDERS), "<NaN>")
@@ -196,19 +171,16 @@ def parse_tanggal_konteks(
     max_date: pd.Timestamp,
     col_sheet: str = None,
 ) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
-    """Parse tanggal eksplisit per pola dan selesaikan ambiguitas berdasarkan konteks."""
     raw = df[col_tgl]
     pola_awal = klasifikasi_pola_tanggal(raw)
     st = raw.astype("string").str.strip()
 
     hasil = pd.Series(pd.NaT, index=df.index, dtype="datetime64[ns]")
 
-    # 1a. Pola pasti YYYY-MM-DD[ HH:MM:SS]
     m_iso = pola_awal.isin(["YYYY-MM-DD HH:MM:SS", "YYYY-MM-DD"])
     dt_iso = pd.to_datetime(st.where(m_iso).str.slice(0, 10), format="%Y-%m-%d", errors="coerce")
     hasil = hasil.mask(m_iso & dt_iso.between(min_date, max_date), dt_iso)
 
-    # 1b. Pola pasti D Mon YYYY (mendukung nama bulan Indonesia & Inggris)
     m_mon = pola_awal.eq("D Mon YYYY")
     if m_mon.any():
         parts_mon = st.loc[m_mon].str.extract(r"^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})$")
@@ -224,14 +196,12 @@ def parse_tanggal_konteks(
         dt_mon_valid = dt_mon[dt_mon.between(min_date, max_date)]
         hasil.loc[dt_mon_valid.index] = dt_mon_valid
 
-    # 1c. Pola DD-MM-YY
     m_dmy2 = pola_awal.eq("DD-MM-YY")
     if m_dmy2.any():
         dt_dmy2 = pd.to_datetime(st.loc[m_dmy2], format="%d-%m-%y", errors="coerce")
         dt_dmy2_valid = dt_dmy2[dt_dmy2.between(min_date, max_date)]
         hasil.loc[dt_dmy2_valid.index] = dt_dmy2_valid
 
-    # 1d. Serial Excel 5 digit
     m_ser = pola_awal.eq("EXCEL_SERIAL_5DIGIT")
     if m_ser.any():
         dt_ser = pd.to_datetime(
@@ -243,7 +213,6 @@ def parse_tanggal_konteks(
         dt_ser_valid = dt_ser[dt_ser.between(min_date, max_date)]
         hasil.loc[dt_ser_valid.index] = dt_ser_valid
 
-    # 2. Pola slash D/M/YYYY vs M/D/YYYY (tanpa dayfirst global)
     m_slash = pola_awal.eq("DD/MM/YYYY atau MM/DD/YYYY")
     dmy = pd.to_datetime(st.where(m_slash), format="%d/%m/%Y", errors="coerce")
     mdy = pd.to_datetime(st.where(m_slash), format="%m/%d/%Y", errors="coerce")
@@ -261,12 +230,10 @@ def parse_tanggal_konteks(
     )
     tgl_trx_ok = tgl_trx.where(tgl_trx.between(min_date, max_date))
 
-    # Prioritas (a): cocokkan dengan tanggal yang tertanam di no_transaksi
     ambigu_slash = m_slash & dmy_ok & mdy_ok & (dmy != mdy) & hasil.isna()
     hasil = hasil.mask(ambigu_slash & (dmy == tgl_trx_ok), dmy)
     hasil = hasil.mask(ambigu_slash & (mdy == tgl_trx_ok), mdy)
 
-    # Jika ada SUMBER_SHEET bulan, cek kecocokan bulan sheet
     if col_sheet is not None and col_sheet in df.columns:
         sh_parts = df[col_sheet].astype("string").str.extract(r"([A-Za-z]+)\s+(\d{4})")
         sh_mon = sh_parts[0].str.lower().str.slice(0, 3).map(BULAN_MAP)
@@ -277,7 +244,6 @@ def parse_tanggal_konteks(
         hasil = hasil.mask(sisa_slash & dmy_sh & ~mdy_sh, dmy)
         hasil = hasil.mask(sisa_slash & mdy_sh & ~dmy_sh, mdy)
 
-    # Prioritas (b): baris tetangga yang berurutan (hanya jika tepat 1 kandidat di antara jangkar)
     sisa_slash = m_slash & hasil.isna() & dmy_ok & mdy_ok & (dmy != mdy)
     if sisa_slash.any():
         jangkar = hasil.copy()
@@ -288,7 +254,6 @@ def parse_tanggal_konteks(
         hasil = hasil.mask(sisa_slash & dmy_antara & ~mdy_antara, dmy)
         hasil = hasil.mask(sisa_slash & mdy_antara & ~dmy_antara, mdy)
 
-    # 3. Perbaikan tahun salah / konflik dengan no_transaksi (hanya jika tgl_trx_ok valid)
     tahun_salah_iso = m_iso & dt_iso.notna() & ~dt_iso.between(min_date, max_date)
     konflik_trx = hasil.notna() & tgl_trx_ok.notna() & (hasil != tgl_trx_ok)
     bisa_fix_tahun = (tahun_salah_iso | hasil.isna()) & tgl_trx_ok.notna() & raw.notna()
@@ -297,13 +262,11 @@ def parse_tanggal_konteks(
     hasil = hasil.mask(perlu_fix, tgl_trx_ok)
     diperbaiki = perlu_fix
 
-    # 4. Tandai tanggal yang tetap tidak bisa diputuskan (tidak ditebak)
     ambigu_final = raw.notna() & ~st.isin(PLACEHOLDERS) & hasil.isna()
     return hasil, raw.astype("string"), diperbaiki, ambigu_final, pola_awal
 
 
 def parse_angka_series(s: pd.Series, mode: str = "money") -> pd.Series:
-    """Konversi teks angka/rupiah ke float64 secara vectorized."""
     st = s.astype("string").str.strip()
     st = st.mask(st.isin(PLACEHOLDERS))
 
@@ -355,7 +318,6 @@ def parse_angka_series(s: pd.Series, mode: str = "money") -> pd.Series:
 
 
 def jadikan_int_jika_bulat(s: pd.Series) -> pd.Series:
-    """Ubah float ke int64/Int64 jika seluruh nilai non-null merupakan bilangan bulat."""
     num = pd.to_numeric(s, errors="coerce")
     non_na = num.dropna()
     if len(non_na) > 0 and ((non_na % 1) == 0).all():
@@ -366,13 +328,11 @@ def jadikan_int_jika_bulat(s: pd.Series) -> pd.Series:
 
 
 def seragamkan_satuan(s: pd.Series) -> pd.Series:
-    """Seragamkan penulisan satuan ke huruf besar baku."""
     st = bersihkan_teks(s, upper=True)
     return st.replace(MAP_SATUAN)
 
 
 def cek_kolom_konstan_kosong(df: pd.DataFrame, kecuali: set = None) -> list[str]:
-    """Deteksi kolom yang seluruhnya kosong atau bernilai konstan."""
     kecuali = kecuali or set()
     buang = []
     for c in df.columns:
@@ -384,7 +344,6 @@ def cek_kolom_konstan_kosong(df: pd.DataFrame, kecuali: set = None) -> list[str]
 
 
 def pilih_nama_sheet(path_excel: Path, target_sheets: list[str]) -> list[str]:
-    """Baca daftar sheet Excel tanpa membaca isi data dan cocokkan target sheet."""
     daftar_sheet = pd.ExcelFile(path_excel).sheet_names
     print(f"  Daftar sheet di {path_excel.name}: {daftar_sheet}")
     terpilih = []
@@ -399,9 +358,6 @@ def pilih_nama_sheet(path_excel: Path, target_sheets: list[str]) -> list[str]:
     return terpilih
 
 
-# ==============================================================================
-# TAHAP 0: BACA DATA MENTAH LOKAL (dtype=str) & REKAM PEMETAAN KOLOM
-# ==============================================================================
 print("=== TAHAP 0: MEMBACA DATA MENTAH LOKAL DENGAN dtype=str ===")
 t_tahap = time.perf_counter()
 
@@ -415,7 +371,6 @@ raw_p1 = pd.read_excel(FILE_PRODUK_1, sheet_name=sheet_p1[0] if sheet_p1 else 0,
 raw_p2 = pd.read_excel(FILE_PRODUK_2, sheet_name=sheet_p2[0] if sheet_p2 else 0, skiprows=1, dtype=str)
 raw_p1["SUMBER_FILE"] = "Data Produk.xlsx"
 raw_p2["SUMBER_FILE"] = "Data_Produk.xlsx"
-# Prioritaskan Data_Produk.xlsx karena harga pokok & harga jualnya selaras dengan mutasi & penjualan
 df_produk_raw = pd.concat([raw_p2, raw_p1], ignore_index=True)
 
 sh_utm = sheet_mutasi[0] if len(sheet_mutasi) >= 1 else "Mutasi UTM"
@@ -430,7 +385,6 @@ if len(sheet_jual_baca) != len(sheet_penjualan_ada):
     sheet_jual_baca = sheet_penjualan_ada
 semua_sheet_raw = pd.read_excel(FILE_PENJUALAN, sheet_name=sheet_jual_baca, skiprows=4, dtype=str)
 
-# Rekam pemetaan kolom asli -> nama baku untuk pemetaan_kolom.csv
 daftar_pemetaan_kolom = []
 for col_asli in raw_p1.columns:
     daftar_pemetaan_kolom.append({
@@ -488,18 +442,13 @@ print("  penjualan     :", df_penjualan_raw.shape)
 t_tahap = cetak_progres("Tahap 0 - Baca data mentah", t_tahap)
 
 
-# ==============================================================================
-# BAGIAN 1: CLEANING TABEL PRODUK
-# ==============================================================================
 print("\n=== BAGIAN 1: CLEANING TABEL PRODUK ===")
 df_produk = df_produk_raw.rename(columns=KAMUS_KOLOM_PRODUK).copy()
 
-# Buang kolom tanpa nama jika ada
 unnamed_prod = [c for c in df_produk.columns if str(c).lower().startswith("unnamed")]
 if unnamed_prod:
     df_produk = df_produk.drop(columns=unnamed_prod)
 
-# Buang baris kosong total, baris header berulang ('KODEITEM'), dan kode_item kosong
 mask_kosong_prod = df_produk.drop(columns=["sumber_file"]).isna().all(axis=1)
 n_kosong_prod = int(mask_kosong_prod.sum())
 df_produk = df_produk[~mask_kosong_prod].copy()
@@ -512,11 +461,9 @@ mask_na_kode_prod = df_produk["kode_item"].isna()
 n_na_kode_prod = int(mask_na_kode_prod.sum())
 df_produk = df_produk[~mask_na_kode_prod].copy()
 
-# Bersihkan kode_item dan barcode1 tanpa membuang nol di depan
 df_produk["kode_item"] = normalisasi_kode(df_produk["kode_item"])
 df_produk["barcode1"] = normalisasi_kode(df_produk["barcode1"])
 
-# Parse angka per file (Data Produk.xlsx memakai titik desimal; Data_Produk.xlsx memakai ribuan titik)
 is_p1 = df_produk["sumber_file"].eq("Data Produk.xlsx")
 kolom_angka_produk = [
     "konversi1", "konversi2", "konversi3", "konversi4",
@@ -530,7 +477,6 @@ for col in kolom_angka_produk:
     s_p1 = parse_angka_series(df_produk[col].where(is_p1), mode="p1_float")
     df_produk[col] = s_p2.fillna(s_p1)
 
-# Parse stok dan stok_min (termasuk teks seperti '30 pcs', 'lima', '-')
 df_produk["stok"] = parse_angka_series(df_produk["stok"], mode="qty")
 df_produk["stok_min"] = parse_angka_series(df_produk["stok_min"], mode="qty")
 df_produk["konversi1"] = df_produk["konversi1"].fillna(1)
@@ -538,7 +484,6 @@ df_produk["konversi1"] = df_produk["konversi1"].fillna(1)
 for col in ["konversi1", "konversi2", "konversi3", "konversi4", "stok", "stok_min"]:
     df_produk[col] = jadikan_int_jika_bulat(df_produk[col])
 
-# Keluarkan kolom kosong/konstan dari output bersih dan catat di log
 kolom_drop_prod = cek_kolom_konstan_kosong(df_produk, kecuali={"sumber_file"})
 log_ringkas["kolom_konstan_kosong"]["produk"] = kolom_drop_prod
 df_produk = df_produk.drop(columns=kolom_drop_prod)
@@ -548,7 +493,6 @@ log_ringkas["catatan"].append(
     f"STOKMIN produk TIDAK semuanya 0: {stokmin_nonzero} baris sebelum dedup memiliki stok_min > 0."
 )
 
-# Seragamkan teks, merek, satuan, departemen, dan supplier
 df_produk["nama_item"] = bersihkan_teks(df_produk["nama_item"])
 df_produk["brand_dari_nama"] = ekstrak_brand_dari_nama(df_produk["nama_item"])
 df_produk["jenis"] = bersihkan_teks(df_produk["jenis"], upper=True)
@@ -577,7 +521,6 @@ df_supplier_map = (
 )
 df_produk = df_produk.drop(columns=["supplier_asli"])
 
-# Hapus duplikat exact & duplikat kode_item (prioritas Data_Produk.xlsx)
 n_exact_dup_prod = int(df_produk.drop(columns=["sumber_file"]).duplicated().sum())
 n_before_dedup_prod = len(df_produk)
 df_produk = df_produk.drop_duplicates(subset=["kode_item"], keep="first").reset_index(drop=True)
@@ -591,7 +534,6 @@ log_ringkas["alasan_buang"].extend([
     ("produk", "Duplikat kode_item antar/dalam file (diprioritaskan Data_Produk.xlsx)", n_kode_dup_prod - n_exact_dup_prod),
 ])
 
-# Penanda stok minus, harga jual negatif, dan kode mencurigakan tanpa menghapus data
 df_produk["is_stok_minus"] = df_produk["stok"].fillna(0) < 0
 df_produk["is_harga_jual_negatif"] = df_produk["harga_jual1"].fillna(0) < 0
 df_produk["is_kode_non_angka"] = ~df_produk["kode_item"].str.match(r"^\d+$", na=False)
@@ -608,20 +550,14 @@ df_produk["is_kode_barcode_beda_nol"] = (
 t_tahap = cetak_progres("Bagian 1 - Cleaning tabel produk", t_tahap)
 
 
-# ==============================================================================
-# BAGIAN 2 & 3: CLEANING MUTASI UTM, MUTASI GUDANG 2, & VALIDASI SALDO
-# ==============================================================================
 def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> tuple[pd.DataFrame, pd.Series]:
-    """Bersihkan tabel mutasi (UTM atau Gudang 2) dan seragamkan skemanya."""
     d = df_raw.rename(columns=KAMUS_KOLOM_MUTASI).copy()
     d["lokasi"] = lokasi_kode
     if "dept" not in d.columns:
-        # Sheet Gudang 2 tidak memiliki kolom DEPT dari ekspor; diisi 'GD2' dari sumber file
         d["dept"] = lokasi_kode
     if "referensi" not in d.columns:
         d["referensi"] = pd.NA
 
-    # Buang baris kosong total, header berulang, dan kode_item kosong
     mask_kosong = d.drop(columns=["lokasi", "dept"]).isna().all(axis=1)
     n_kosong = int(mask_kosong.sum())
     d = d[~mask_kosong].copy()
@@ -634,7 +570,6 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     n_na_kode = int(mask_na_kode.sum())
     d = d[~mask_na_kode].reset_index(drop=True)
 
-    # Normalisasi kode, no_transaksi, teks, satuan, dan dept
     d["kode_item"] = normalisasi_kode(d["kode_item"])
     d["no_transaksi"] = normalisasi_no_transaksi(d["no_transaksi"])
     d["nama_item"] = bersihkan_teks(d["nama_item"])
@@ -646,12 +581,10 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     d["user"] = bersihkan_teks(d["user"], upper=True)
     d["keterangan"] = bersihkan_teks(d["keterangan"])
 
-    # Normalisasi tipe_transaksi dan pengelompokan jenis_mutasi
     tipe_norm = bersihkan_teks(d["tipe_transaksi"], upper=True).replace(MAP_TIPE_TRANSAKSI)
     d["tipe_transaksi"] = tipe_norm
     d["jenis_mutasi"] = tipe_norm.map(MAP_JENIS_MUTASI).fillna("LAINNYA")
 
-    # Parsing tanggal eksplisit per pola dengan konteks no_transaksi
     tgl, tgl_asli, is_fix, is_amb, pola_tgl = parse_tanggal_konteks(
         d, "tanggal", "no_transaksi", pd.Timestamp("2026-06-01"), pd.Timestamp("2026-11-30")
     )
@@ -660,7 +593,6 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     d["is_tanggal_diperbaiki"] = is_fix
     d["is_tanggal_ambigu"] = is_amb
 
-    # Parsing kolom angka & nilai rupiah
     d["konversi"] = parse_angka_series(d["konversi"], mode="qty").fillna(1)
     d["qty_masuk"] = parse_angka_series(d["qty_masuk"], mode="qty")
     d["qty_keluar"] = parse_angka_series(d["qty_keluar"], mode="qty")
@@ -669,7 +601,6 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     d["nilai_masuk"] = parse_angka_series(d["nilai_masuk"], mode="money")
     d["nilai_keluar"] = parse_angka_series(d["nilai_keluar"], mode="money")
 
-    # Isi qty_masuk/qty_keluar NaN jadi 0 hanya jika jelas bukan arah transaksi tersebut
     arah_masuk_kosong = d["qty_masuk"].isna() & (d["nilai_masuk"].isna() | (d["nilai_masuk"] == 0)) & (d["qty_keluar"].fillna(0) > 0)
     arah_keluar_kosong = d["qty_keluar"].isna() & (d["nilai_keluar"].isna() | (d["nilai_keluar"] == 0)) & (d["qty_masuk"].fillna(0) > 0)
     arah_masuk_kosong = arah_masuk_kosong | (d["qty_masuk"].isna() & (d["nilai_masuk"].fillna(0) == 0) & d["jenis_mutasi"].isin(["PENJUALAN", "MUTASI_ANTAR_LOKASI"]) & (d["qty_keluar"].notna()))
@@ -679,7 +610,6 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     d.loc[arah_keluar_kosong, "qty_keluar"] = 0
     d["is_qty_mutasi_ambigu"] = d["qty_masuk"].isna() | d["qty_keluar"].isna()
 
-    # Hitung nilai kosong yang bisa diturunkan secara matematis
     bisa_hp_masuk = d["harga_pokok"].isna() & (d["qty_masuk"].fillna(0) > 0) & (d["nilai_masuk"].fillna(0) > 0)
     d.loc[bisa_hp_masuk, "harga_pokok"] = (d.loc[bisa_hp_masuk, "nilai_masuk"] / d.loc[bisa_hp_masuk, "qty_masuk"]).round(2)
     bisa_hp_keluar = d["harga_pokok"].isna() & (d["qty_keluar"].fillna(0) > 0) & (d["nilai_keluar"].fillna(0) > 0)
@@ -695,7 +625,6 @@ def siapkan_mutasi(df_raw: pd.DataFrame, lokasi_kode: str, tabel_label: str) -> 
     bisa_nk_nol = d["nilai_keluar"].isna() & (d["qty_keluar"] == 0)
     d.loc[bisa_nk_nol, "nilai_keluar"] = 0.0
 
-    # Buang duplikat sejati setelah normalisasi
     dup_mask = d.drop(columns=["tanggal_asli"]).duplicated()
     n_dup = int(dup_mask.sum())
     d = d.loc[~dup_mask].reset_index(drop=True)
@@ -727,7 +656,6 @@ df_mutasi = pd.concat([df_utm[kolom_mutasi_baku], df_gd2[kolom_mutasi_baku]], ig
 for col in ["konversi", "qty_masuk", "qty_keluar", "saldo_qty"]:
     df_mutasi[col] = jadikan_int_jika_bulat(df_mutasi[col])
 
-# Simpan indeks urutan asli sebelum diurutkan untuk perhitungan saldo berjalan
 df_mutasi["_orig_idx"] = np.arange(len(df_mutasi))
 df_mutasi["_rank_tipe"] = np.where(df_mutasi["jenis_mutasi"].eq("SALDO_AWAL"), 0, 1)
 df_mutasi = df_mutasi.sort_values(
@@ -735,7 +663,6 @@ df_mutasi = df_mutasi.sort_values(
     na_position="last",
 ).reset_index(drop=True)
 
-# Validasi saldo berjalan per (kode_item, lokasi) tanpa menimpa saldo_qty asli
 net_qty = df_mutasi["qty_masuk"].fillna(0).astype(float) - df_mutasi["qty_keluar"].fillna(0).astype(float)
 df_mutasi["saldo_hitung"] = net_qty.groupby([df_mutasi["kode_item"], df_mutasi["lokasi"]]).cumsum()
 df_mutasi["saldo_hitung"] = jadikan_int_jika_bulat(df_mutasi["saldo_hitung"])
@@ -748,13 +675,9 @@ df_mutasi = df_mutasi.drop(columns=["_orig_idx", "_rank_tipe"])
 t_tahap = cetak_progres("Bagian 3 - Cleaning mutasi gudang & validasi saldo", t_tahap)
 
 
-# ==============================================================================
-# BAGIAN 4: CLEANING TABEL TRANSAKSI PENJUALAN & VALIDASI ANOMALI QTY
-# ==============================================================================
 print("\n=== BAGIAN 4: CLEANING TABEL TRANSAKSI PENJUALAN ===")
 df_trx = df_penjualan_raw.copy()
 
-# Buang baris kosong total, baris subtotal harian, header berulang, dan kode_item kosong
 mask_kosong_trx = df_trx.drop(columns=["sumber_sheet"]).isna().all(axis=1)
 n_kosong_trx = int(mask_kosong_trx.sum())
 df_trx = df_trx[~mask_kosong_trx].copy()
@@ -774,12 +697,10 @@ mask_na_kode_trx = df_trx["kode_item"].isna()
 n_na_kode_trx = int(mask_na_kode_trx.sum())
 df_trx = df_trx[~mask_na_kode_trx].reset_index(drop=True)
 
-# Keluarkan kolom konstan/kosong (pajak selalu 0)
 kolom_drop_trx = cek_kolom_konstan_kosong(df_trx, kecuali={"sumber_sheet"})
 log_ringkas["kolom_konstan_kosong"]["penjualan"] = kolom_drop_trx
 df_trx = df_trx.drop(columns=kolom_drop_trx)
 
-# Normalisasi nomor transaksi, kode item, nama item, dept, satuan, dan kategori
 df_trx["no_transaksi"] = normalisasi_no_transaksi(df_trx["no_transaksi"])
 df_trx["kode_item"] = normalisasi_kode(df_trx["kode_item"])
 df_trx["nama_item"] = bersihkan_teks(df_trx["nama_item"])
@@ -815,7 +736,6 @@ df_trx["nama_kartu"] = bersihkan_teks(df_trx["nama_kartu"], upper=True).replace(
 df_trx["tipe_transaksi"] = bersihkan_teks(df_trx["tipe_transaksi"], upper=True).replace(MAP_TIPE_TRANSAKSI)
 df_trx["jenis_mutasi"] = df_trx["tipe_transaksi"].map(MAP_JENIS_MUTASI).fillna("LAINNYA")
 
-# Normalisasi pelanggan UMUM/MEMBER dan isi nama kosong member dari modus
 df_trx["kode_pelanggan"] = normalisasi_kode(df_trx["kode_pelanggan"]).str.upper().replace({"0": "UMUM"}).fillna("UMUM")
 df_trx["tipe_pelanggan"] = np.where(df_trx["kode_pelanggan"].eq("UMUM"), "UMUM", "MEMBER")
 df_trx["nama_pelanggan"] = bersihkan_teks(df_trx["nama_pelanggan"]).str.title()
@@ -825,12 +745,10 @@ modus_plg = valid_plg.groupby("kode_pelanggan")["nama_pelanggan"].agg(lambda x: 
 df_trx["nama_pelanggan"] = df_trx["nama_pelanggan"].fillna(df_trx["kode_pelanggan"].map(modus_plg))
 df_trx.loc[df_trx["kode_pelanggan"].eq("UMUM") & df_trx["nama_pelanggan"].isna(), "nama_pelanggan"] = "Pelanggan Umum"
 
-# Lengkapi jenis & merek yang kosong dari master produk
 ref_produk = df_produk.set_index("kode_item")
 df_trx["jenis"] = df_trx["jenis"].fillna(df_trx["kode_item"].map(ref_produk["jenis"]))
 df_trx["merek"] = df_trx["merek"].fillna(df_trx["kode_item"].map(ref_produk["merek"]))
 
-# Parsing tanggal kontekstual & penggabungan tanggal + jam -> waktu_transaksi
 tgl_trx_parsed, tgl_trx_asli, is_fix_trx, is_amb_trx, pola_tgl_trx = parse_tanggal_konteks(
     df_trx, "tanggal", "no_transaksi", pd.Timestamp("2026-06-01"), pd.Timestamp("2026-11-30"), col_sheet="sumber_sheet"
 )
@@ -849,7 +767,6 @@ df_trx["jam"] = jam_dt.dt.strftime("%H:%M:%S").astype("string")
 td_jam = pd.to_timedelta(df_trx["jam"].fillna("00:00:00"))
 df_trx["waktu_transaksi"] = df_trx["tanggal"] + td_jam
 
-# Konversi angka qty, persen, harga, subtotal, total, dan pembayaran
 df_trx["no_urut"] = jadikan_int_jika_bulat(parse_angka_series(df_trx["no_urut"], mode="qty"))
 df_trx["konversi"] = jadikan_int_jika_bulat(parse_angka_series(df_trx["konversi"], mode="qty").fillna(1))
 df_trx["qty"] = parse_angka_series(df_trx["qty"], mode="qty")
@@ -858,7 +775,6 @@ df_trx["potongan_persen"] = parse_angka_series(df_trx["potongan_persen"], mode="
 for col in ["harga_jual", "subtotal", "harga_pokok", "potongan_faktur", "total_faktur", "bayar_tunai", "bayar_kartu", "kembali"]:
     df_trx[col] = parse_angka_series(df_trx[col], mode="money")
 
-# Hapus hanya duplikat sejati seluruh kolom penting
 kolom_cek_dup_trx = [c for c in df_trx.columns if c not in {"sumber_sheet", "tanggal_asli"}]
 n_dup_trx = int(df_trx.duplicated(subset=kolom_cek_dup_trx).sum())
 df_trx = df_trx.drop_duplicates(subset=kolom_cek_dup_trx, keep="first").reset_index(drop=True)
@@ -871,7 +787,6 @@ log_ringkas["alasan_buang"].extend([
     ("penjualan", "Duplikat sejati seluruh kolom penting", n_dup_trx),
 ])
 
-# Penanganan qty <= 0 secara konservatif dengan bukti mutasi UTM & subtotal
 df_trx["qty_asli"] = df_trx["qty"]
 df_trx["label_qty"] = "NORMAL"
 
@@ -913,7 +828,6 @@ df_trx.loc[(df_trx["qty"] == 0) & (df_trx["subtotal"].fillna(0) <= 0), "label_qt
 df_trx["qty"] = jadikan_int_jika_bulat(df_trx["qty"])
 df_trx["qty_asli"] = jadikan_int_jika_bulat(df_trx["qty_asli"])
 
-# Validasi anomali qty terhadap mutasi UTM, harga normal, konversi satuan, & pola member
 pos_qty = df_trx[df_trx["qty"] > 0].groupby("kode_item")["qty"]
 stat_qty = pos_qty.agg(
     n_riwayat="size",
@@ -940,7 +854,6 @@ saldo_trx_utm = (
 )
 df_trx = df_trx.merge(saldo_trx_utm, on=["no_transaksi", "kode_item"], how="left")
 
-# Fallback pencocokan mutasi via kode tanpa nol depan jika persis tidak ketemu
 mut_jual_lstrip = (
     mut_utm_only[mut_utm_only["jenis_mutasi"].isin(["PENJUALAN", "RETUR"])]
     .dropna(subset=["no_transaksi"])
@@ -963,14 +876,12 @@ df_trx["harga_normal"] = df_trx.set_index(["kode_item", "satuan"]).index.map(har
 df_trx["harga_normal"] = df_trx["harga_normal"].fillna(df_trx["kode_item"].map(ref_produk["harga_jual1"]))
 df_trx["harga_normal"] = df_trx["harga_normal"].fillna(df_trx["harga_jual"]).replace(0, np.nan)
 df_trx["rasio_harga_unit"] = (df_trx["harga_per_unit"] / df_trx["harga_normal"]).astype("float64")
-# Cek kemungkinan satuan konversi (qty dalam satuan terkecil sementara harga per DOS/KRT)
 df_trx["rasio_harga_konversi"] = np.where(
     df_trx["konversi"] > 1,
     (df_trx["subtotal"] / ((df_trx["qty"] / df_trx["konversi"]) * df_trx["harga_normal"])).astype("float64"),
     np.nan,
 )
 
-# Hitung frekuensi pembelian besar (qty >= 20) oleh member yang sama pada item yang sama
 is_beli_besar = (df_trx["tipe_pelanggan"].eq("MEMBER") & (df_trx["qty"] >= 20)).astype(int)
 df_trx["n_beli_besar_pelanggan"] = np.where(
     is_beli_besar == 1,
@@ -1025,9 +936,6 @@ df_anomali_review = df_trx.loc[out, kolom_review].sort_values(["status_validasi_
 t_tahap = cetak_progres("Bagian 4 - Cleaning penjualan & validasi anomali qty", t_tahap)
 
 
-# ==============================================================================
-# BAGIAN 5: VALIDASI SILANG ANTAR TABEL & KELENGKAPAN PERIODE
-# ==============================================================================
 print("\n=== BAGIAN 5: VALIDASI SILANG ANTAR TABEL ===")
 set_prod = set(df_produk["kode_item"].dropna())
 set_prod_lstrip = set(df_produk["kode_item"].dropna().str.lstrip("0"))
@@ -1068,9 +976,6 @@ trx_per_sheet = df_trx["sumber_sheet"].value_counts()
 t_tahap = cetak_progres("Bagian 5 - Validasi silang antar tabel", t_tahap)
 
 
-# ==============================================================================
-# BAGIAN 6: FINALISASI TIPE DATA, VALIDASI AKHIR, & EXPORT SEMUA DATA
-# ==============================================================================
 trx_urutan_asli = pd.Series(np.arange(len(df_trx)), index=df_trx.index)
 df_trx = df_trx.drop(
     columns=["n_riwayat", "batas_outlier", "qty_mutasi", "satuan_mutasi", "saldo_sebelum_mutasi",
@@ -1105,7 +1010,6 @@ df_trx["kode_pelanggan"] = df_trx["kode_pelanggan"].astype("string")
 
 
 def hitung_pola_tanggal_sesudah(s: pd.Series) -> dict:
-    """Pastikan seluruh tanggal valid sudah berada dalam satu format YYYY-MM-DD."""
     valid = s.dropna()
     return {
         "YYYY-MM-DD (datetime64)": int(len(valid)),
@@ -1175,23 +1079,19 @@ t_tahap = cetak_progres("Bagian 6a - Validasi akhir", t_tahap)
 
 
 def _siapkan_df_untuk_tulis(df: pd.DataFrame, untuk_excel: bool = False) -> tuple[pd.DataFrame, list[str]]:
-    """Siapkan format tanggal, kode teks, qty bulat, dan deteksi teks terlarang sebelum tulis."""
     d = df.copy()
     teks_terlarang = []
 
-    # Format kolom tanggal dan waktu secara eksplisit tanpa mengubah NaT jadi "NaT"
     for col_tgl in ("tanggal", "jatuh_tempo"):
         if col_tgl in d.columns and pd.api.types.is_datetime64_any_dtype(d[col_tgl]):
             d[col_tgl] = d[col_tgl].dt.strftime("%Y-%m-%d").astype("string")
     if "waktu_transaksi" in d.columns and pd.api.types.is_datetime64_any_dtype(d["waktu_transaksi"]):
         d["waktu_transaksi"] = d["waktu_transaksi"].dt.strftime("%Y-%m-%d %H:%M:%S").astype("string")
 
-    # Pastikan qty bulat tidak ditulis dengan ".0"
     for col_q in ("qty", "qty_asli", "qty_masuk", "qty_keluar", "saldo_qty", "saldo_hitung", "qty_mutasi", "qty_usulan", "saldo_sebelum_mutasi"):
         if col_q in d.columns:
             d[col_q] = jadikan_int_jika_bulat(d[col_q])
 
-    # Pastikan kolom kode bertipe teks bersih dan periksa kemunculan teks terlarang
     for col in d.columns:
         if col in KOLOM_KODE_TEKS or pd.api.types.is_string_dtype(d[col]) or d[col].dtype == object or isinstance(d[col].dtype, pd.CategoricalDtype):
             s_cek = d[col].astype("string")
@@ -1215,7 +1115,6 @@ def _siapkan_df_untuk_tulis(df: pd.DataFrame, untuk_excel: bool = False) -> tupl
 
 
 def _tulis_csv_baku(df: pd.DataFrame, path_csv: Path, ringkasan_file: list, tgl_col: str = None) -> list[str]:
-    """Tulis DataFrame ke CSV utf-8-sig tanpa index dan catat statistiknya."""
     tgl_min = str(df[tgl_col].min().date()) if tgl_col and tgl_col in df.columns and df[tgl_col].notna().any() else "-"
     tgl_max = str(df[tgl_col].max().date()) if tgl_col and tgl_col in df.columns and df[tgl_col].notna().any() else "-"
     df_out, temuan_buruk = _siapkan_df_untuk_tulis(df, untuk_excel=False)
@@ -1233,7 +1132,6 @@ def _tulis_csv_baku(df: pd.DataFrame, path_csv: Path, ringkasan_file: list, tgl_
 
 
 def export_semua_data():
-    """Export seluruh hasil cleaning di memori ke clean/ dan export/ lalu lakukan pemeriksaan ringan."""
     t_exp = time.perf_counter()
     print("\n=== BAGIAN 6b: EXPORT SEMUA DATA (clean/ & export/) ===")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1242,7 +1140,6 @@ def export_semua_data():
     ringkasan_export = []
     semua_temuan_buruk = {}
 
-    # a. Tulis folder clean/
     df_pemetaan_kolom = pd.DataFrame(daftar_pemetaan_kolom).drop_duplicates().reset_index(drop=True)
     for df_obj, nama_csv, col_tgl in [
         (df_produk, "produk_clean.csv", None),
@@ -1288,7 +1185,6 @@ def export_semua_data():
     log_path = OUTPUT_DIR / "log_cleaning.md"
     log_path.write_text("\n".join(log_lines), encoding="utf-8")
 
-    # b. Tulis export/penjualan_2026-06.csv s/d penjualan_2026-11.csv
     bulan_target = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
     df_trx_kerja = df_trx.copy()
     df_trx_kerja["_urutan_asli"] = trx_urutan_asli.to_numpy()
@@ -1318,7 +1214,6 @@ def export_semua_data():
             semua_temuan_buruk[f"export/{nama_file_bln}"] = bad
         total_baris_penjualan_bulanan += len(sub)
 
-    # c. Tulis export/produk_clean.csv (pecah menjadi part1 & part2 jika > 50 MB)
     path_prod_exp = EXPORT_DIR / "produk_clean.csv"
     bad_prod_exp = _tulis_csv_baku(df_produk, path_prod_exp, ringkasan_export, tgl_col=None)
     if bad_prod_exp:
@@ -1339,7 +1234,6 @@ def export_semua_data():
             semua_temuan_buruk["export/produk_clean_part2.csv"] = bad2
         total_baris_produk_export = len(part1) + len(part2)
 
-    # d. Tulis export/mutasi_stok.xlsx dengan 2 sheet: "Gudang" dan "Minimarket"
     df_mut_kerja = df_mutasi.copy()
     df_mut_kerja["_urutan_asli"] = mutasi_urutan_asli.to_numpy()
     kolom_mut_export = list(df_mutasi.columns)
@@ -1404,14 +1298,12 @@ def export_semua_data():
                     "tanggal_terawal": tgl_min,
                     "tanggal_terakhir": tgl_max,
                 })
-        # Perbarui ukuran file mutasi_stok.xlsx setelah workbook selesai ditutup
         if xlsx_path.exists():
             ukuran_xlsx = round(xlsx_path.stat().st_size / (1024 * 1024), 3)
             for item in ringkasan_export:
                 if item["nama_file"].startswith("export/mutasi_stok.xlsx"):
                     item["ukuran_mb"] = ukuran_xlsx
 
-    # Pemeriksaan ringan akhir fungsi export_semua_data()
     print("\n--- PEMERIKSAAN RINGAN HASIL EXPORT ---")
     if total_baris_penjualan_bulanan == len(df_trx):
         print(f"[OK] Total penjualan bulanan ({total_baris_penjualan_bulanan}) == penjualan_clean ({len(df_trx)})")
